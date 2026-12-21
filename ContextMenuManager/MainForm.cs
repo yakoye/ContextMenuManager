@@ -367,6 +367,20 @@ namespace ContextMenuManager
             }
         }
 
+        /// <summary>“关于程序”页顶部：版本、编译时间、提交号、作者（提交号和编译时间编译时写入 BuildInfo）</summary>
+        private static string GetBuildInfoText()
+        {
+            System.Reflection.Assembly asm = System.Reflection.Assembly.GetExecutingAssembly();
+            object[] attrs = asm.GetCustomAttributes(typeof(System.Runtime.Versioning.TargetFrameworkAttribute), false);
+            string framework = attrs.Length > 0 ? ((System.Runtime.Versioning.TargetFrameworkAttribute)attrs[0]).FrameworkDisplayName : "";
+            return AppString.Other.AboutBuildInfo
+                .Replace("%version", asm.GetName().Version.ToString())
+                .Replace("%framework", framework)
+                .Replace("%time", BuildInfo.BuildTime)
+                .Replace("%commit", BuildInfo.Commit)
+                .Replace("%author", "yakoye");
+        }
+
         /// <summary>启动时按规则重新关掉了被其他软件打开的菜单项，告诉用户关了哪些</summary>
         private void ShowReappliedRules()
         {
@@ -451,7 +465,7 @@ namespace ContextMenuManager
                     dictionariesBox.LoadText(); dictionariesBox.Visible = true;
                     break;
                 case 3:
-                    if(aboutMeBox.TextLength == 0) aboutMeBox.LoadIni(AppString.Other.AboutApp);
+                    if(aboutMeBox.TextLength == 0) aboutMeBox.LoadIni(GetBuildInfoText() + "\r\n\r\n" + AppString.Other.AboutApp);
                     aboutMeBox.Visible = true; break;
                 case 4:
                     donateBox.Visible = true; break;

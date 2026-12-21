@@ -495,6 +495,27 @@
   <Target Name="SetSupportedRuntimeSku" AfterTargets="CopyFilesToOutputDirectory" Condition="Exists('$(TargetPath).config')">
     <XmlPoke XmlInputPath="$(TargetPath).config" Query="/configuration/startup/supportedRuntime/@sku" Value=".NETFramework,Version=$(TargetFrameworkVersion)" />
   </Target>
+  <!-- 编译时把 git 提交号和编译时间写进 BuildInfo.g.cs，“关于程序”页显示。有未提交的改动时提交号后面加 -dirty -->
+  <Target Name="GenerateBuildInfo" BeforeTargets="CoreCompile">
+    <Exec Command="git rev-parse HEAD 2&gt;nul" WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="GitCommit" />
+      <Output TaskParameter="ExitCode" PropertyName="GitExitCode" />
+    </Exec>
+    <Exec Command="git status --porcelain --untracked-files=no 2&gt;nul" WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="GitStatus" />
+    </Exec>
+    <PropertyGroup>
+      <GitCommit Condition="'$(GitExitCode)' != '0'">unknown</GitCommit>
+      <GitCommit Condition="'$(GitExitCode)' == '0' And '$(GitStatus)' != ''">$(GitCommit)-dirty</GitCommit>
+      <BuildTimeText>$([System.DateTime]::Now.ToString("yyyy-MM-dd HH:mm:ss zzz"))</BuildTimeText>
+      <BuildInfoFile>$(IntermediateOutputPath)BuildInfo.g.cs</BuildInfoFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(BuildInfoFile)" Overwrite="true" Lines="namespace ContextMenuManager.Methods { static class BuildInfo { public const string Commit = &quot;$(GitCommit)&quot;%3B public const string BuildTime = &quot;$(BuildTimeText)&quot;%3B } }" />
+    <ItemGroup>
+      <Compile Include="$(BuildInfoFile)" />
+      <FileWrites Include="$(BuildInfoFile)" />
+    </ItemGroup>
+  </Target>
   <PropertyGroup>
     <PreBuildEvent>
     </PreBuildEvent>

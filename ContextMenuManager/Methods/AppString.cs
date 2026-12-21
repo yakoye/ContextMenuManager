@@ -287,6 +287,7 @@ namespace ContextMenuManager.Methods
             public static string AddGuidBlockedItem { get; set; }
             public static string CurrentExtension { get; set; }
             public static string PackagedApp { get; set; }
+            public static string AboutBuildInfo { get; set; }
             public static string PackagedMenu { get; set; }
             public static string OpenWithAllPrograms { get; set; }
             public static string OpenWithSelectExtension { get; set; }
