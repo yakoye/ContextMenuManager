@@ -17,6 +17,8 @@ namespace ContextMenuManager
             AppString.LoadStrings();
             Updater.PeriodicUpdate();
             XmlDicHelper.ReloadDics();
+            //百度网盘、夸克、WPS 等更新后会把关掉的右键菜单重新打开，启动时按保存的规则再关一遍
+            DisableRules.ApplyOnStartup();
             Application.Run(new MainForm());
         }
     }

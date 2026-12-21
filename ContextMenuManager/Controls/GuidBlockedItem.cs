@@ -94,6 +94,8 @@ namespace ContextMenuManager.Controls
         {
             if(AppMessageBox.Show(AppString.Message.ConfirmDelete, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             Array.ForEach(GuidBlockedList.BlockedPaths, path => RegistryEx.DeleteValue(path, this.Value));
+            //用户主动解除锁定，启动时就不要再锁回去
+            if(!this.Guid.Equals(Guid.Empty)) DisableRules.ForgetBlockedGuid(this.Guid);
             if(!this.Guid.Equals(Guid.Empty)) ExplorerRestarter.Show();
             int index = this.Parent.Controls.GetChildIndex(this);
             index -= (index < this.Parent.Controls.Count - 1) ? 0 : 1;

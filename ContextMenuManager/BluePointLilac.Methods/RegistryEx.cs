@@ -154,7 +154,9 @@ namespace BluePointLilac.Methods
                 if(create) return root.CreateSubKey(keyPath, writable);
                 else
                 {
-                    RegTrustedInstaller.TakeRegTreeOwnerShip(keyPath);
+                    //原来这里每次打开都调用 RegTrustedInstaller.TakeRegTreeOwnerShip(keyPath)，
+                    //但 keyPath 不带根项（如 Directory\shell），解析必然抛异常，从来没生效过，
+                    //却在每次打开注册表项时白白付出几次异常和提权调用的开销，拖慢列表加载，所以去掉
                     return root.OpenSubKey(keyPath, writable);
                 }
             }

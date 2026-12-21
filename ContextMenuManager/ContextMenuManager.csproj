@@ -387,6 +387,15 @@
     <Compile Include="BluePointLilac.Methods\RegistryEx.cs" />
     <Compile Include="BluePointLilac.Methods\RegTrustedInstaller.cs" />
     <Compile Include="Methods\AppString.cs" />
+    <Compile Include="Methods\OpenWithHandlers.cs" />
+    <Compile Include="Methods\PackagedMenus.cs" />
+    <Compile Include="Methods\DisableRules.cs" />
+    <Compile Include="Controls\PackagedMenuItem.cs">
+      <SubType>Component</SubType>
+    </Compile>
+    <Compile Include="Controls\ExtOpenWithItem.cs">
+      <SubType>Component</SubType>
+    </Compile>
     <Compile Include="Methods\AppImage.cs" />
     <Compile Include="BluePointLilac.Methods\EncodingType.cs" />
     <Compile Include="Methods\GuidInfo.cs" />

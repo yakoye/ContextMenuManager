@@ -26,6 +26,9 @@ namespace ContextMenuManager
             SideBar.HoverIndexChanged += (sender, e) => ShowItemInfo();
             SideBar.SelectIndexChanged += (sender, e) => SwitchItem();
             this.Shown += (sender, e) => FirstRunDownloadLanguage();
+            this.Shown += (sender, e) => preloadTimer.Start();
+            this.Shown += (sender, e) => ShowReappliedRules();
+            preloadTimer.Tick += (sender, e) => PreloadNextScene();
             this.FormClosing += (sender, e) => CloseMainForm();
             HoveredToShowItemPath();
             DragDropToAnalysis();
@@ -48,9 +51,19 @@ namespace ContextMenuManager
             shellList, shellNewList, sendToList, openWithList, winXList,
             enhanceMenusList, detailedEditList, guidBlockedList, iEList,
             appSettingBox, languagesBox, dictionariesBox, aboutMeBox, donateBox
-        };
+        }.Concat(sceneLists.Values.Cast<Control>()).ToArray();
 
         readonly ShellList shellList = new ShellList();
+
+        /// <summary>主页“文件”到“库”这几页各用一个列表，加载后保留，切换时直接显示，不再每次重建</summary>
+        readonly Dictionary<ShellList.Scenes, ShellList> sceneLists
+            = GeneralShellScenes.ToDictionary(scene => scene, scene => new ShellList { Scene = scene });
+        /// <summary>已加载好、内容有效的场景列表</summary>
+        readonly HashSet<ShellList> loadedSceneLists = new HashSet<ShellList>();
+        /// <summary>去过可能改动主页场景注册表项的页面，回到主页时要作废缓存</summary>
+        bool sceneListsMaybeStale = false;
+        /// <summary>空闲时逐页预加载场景列表</summary>
+        readonly System.Windows.Forms.Timer preloadTimer = new System.Windows.Forms.Timer { Interval = 50 };
         readonly ShellNewList shellNewList = new ShellNewList();
         readonly SendToList sendToList = new SendToList();
         readonly OpenWithList openWithList = new OpenWithList();
@@ -229,6 +242,8 @@ namespace ContextMenuManager
             AppConfig.ReloadConfig();
             GuidInfo.ReloadDics();
             XmlDicHelper.ReloadDics();
+            PackagedMenus.Reset();
+            InvalidateSceneLists();
             this.SwitchItem();
             this.Cursor = Cursors.Default;
         }
@@ -251,11 +266,24 @@ namespace ContextMenuManager
 
         private void SwitchItem()
         {
+            //“其他规则”页（增强菜单、详细编辑、公共引用、自定义注册表路径等）和“菜单分析”能改动主页各场景的注册表项，
+            //“关于”里的程序设置（隐藏已禁用项目等）影响列表显示，去过这些页面再回到主页时，作废缓存的列表重新加载
+            if(ToolBar.SelectedIndex == 2 || ToolBar.SelectedIndex == 4 || (ToolBar.SelectedIndex == 1
+                && TypeShellScenes.ElementAtOrDefault(SideBar.SelectedIndex) == ShellList.Scenes.MenuAnalysis))
+            {
+                sceneListsMaybeStale = true;
+            }
+            else if(ToolBar.SelectedIndex == 0 && sceneListsMaybeStale)
+            {
+                sceneListsMaybeStale = false;
+                InvalidateSceneLists();
+            }
             foreach(Control ctr in MainControls)
             {
                 ctr.Visible = false;
-                if(ctr is MyList list) list.ClearItems();
+                if(ctr is MyList list && !(ctr is ShellList sl && sceneLists.ContainsValue(sl))) list.ClearItems();
             }
+            if(ToolBar.SelectedIndex == 0 && loadedSceneLists.Count < sceneLists.Count) preloadTimer.Start();
             if(SideBar.SelectedIndex == -1) return;
             switch(ToolBar.SelectedIndex)
             {
@@ -269,7 +297,7 @@ namespace ContextMenuManager
                     SwitchAboutItem(); break;
             }
             lastItemIndex[ToolBar.SelectedIndex] = SideBar.SelectedIndex;
-            this.SuspendMainBodyWhenMove = MainControls.ToList().Any(ctr => ctr.Controls.Count > 50);
+            this.SuspendMainBodyWhenMove = MainControls.ToList().Any(ctr => ctr.Visible && ctr.Controls.Count > 50);
         }
 
         private void ShowItemInfo()
@@ -334,9 +362,51 @@ namespace ContextMenuManager
                 case 15:
                     winXList.LoadItems(); winXList.Visible = true; break;
                 default:
-                    shellList.Scene = GeneralShellScenes[SideBar.SelectedIndex];
-                    shellList.LoadItems(); shellList.Visible = true; break;
+                    ShellList list = EnsureSceneLoaded(GeneralShellScenes[SideBar.SelectedIndex]);
+                    list.Visible = true; break;
             }
+        }
+
+        /// <summary>启动时按规则重新关掉了被其他软件打开的菜单项，告诉用户关了哪些</summary>
+        private void ShowReappliedRules()
+        {
+            if(DisableRules.LastReapplied.Count == 0) return;
+            if(DisableRules.NeedRestartExplorer) ExplorerRestarter.Show();
+            string list = string.Join("\n", DisableRules.LastReapplied.Distinct().Select(text => "  · " + text).ToArray());
+            AppMessageBox.Show(AppString.Message.ReappliedDisabledItems.Replace("%s", list), MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private ShellList EnsureSceneLoaded(ShellList.Scenes scene)
+        {
+            ShellList list = sceneLists[scene];
+            if(!loadedSceneLists.Contains(list))
+            {
+                list.ClearItems();
+                list.LoadItems();
+                loadedSceneLists.Add(list);
+            }
+            return list;
+        }
+
+        /// <summary>作废主页各场景的缓存列表（之后切换到哪页就重新加载哪页，其余由空闲预加载补上）</summary>
+        private void InvalidateSceneLists()
+        {
+            foreach(ShellList list in loadedSceneLists) list.ClearItems();
+            loadedSceneLists.Clear();
+        }
+
+        /// <summary>空闲时每次只预加载一页，避免长时间卡住界面；只在主页预加载，用户按着鼠标时跳过这一轮</summary>
+        private void PreloadNextScene()
+        {
+            if(ToolBar.SelectedIndex != 0) { preloadTimer.Stop(); return; }
+            if(MouseButtons != MouseButtons.None) return;
+            foreach(ShellList.Scenes scene in GeneralShellScenes)
+            {
+                if(loadedSceneLists.Contains(sceneLists[scene])) continue;
+                EnsureSceneLoaded(scene);
+                return;
+            }
+            preloadTimer.Stop();
         }
 
         private void SwitchTypeItem()

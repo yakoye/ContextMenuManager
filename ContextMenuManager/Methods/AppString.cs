@@ -219,6 +219,7 @@ namespace ContextMenuManager.Methods
         public static class Message
         {
             public static string TextCannotBeEmpty { get; set; }
+            public static string ReappliedDisabledItems { get; set; }
             public static string CommandCannotBeEmpty { get; set; }
             public static string StringParsingFailed { get; set; }
             public static string TextLengthCannotExceed80 { get; set; }
@@ -285,6 +286,11 @@ namespace ContextMenuManager.Methods
             public static string NewItem { get; set; }
             public static string AddGuidBlockedItem { get; set; }
             public static string CurrentExtension { get; set; }
+            public static string PackagedApp { get; set; }
+            public static string PackagedMenu { get; set; }
+            public static string OpenWithAllPrograms { get; set; }
+            public static string OpenWithSelectExtension { get; set; }
+            public static string OpenWithCurrentExtension { get; set; }
             public static string CurrentPerceivedType { get; set; }
             public static string CurrentDirectoryType { get; set; }
             public static string CurrentFilePath { get; set; }

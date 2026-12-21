@@ -8,6 +8,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Windows.Forms;
 using System.Xml;
 
@@ -280,10 +281,30 @@ namespace ContextMenuManager.Controls
             }
         }
 
+        private static readonly HashSet<string> OwnerShipTakenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>获取注册表项权限（改所有者）很慢，且只在写入时才需要：放到后台线程做，每个路径每次运行只做一次</summary>
+        private static void TakeOwnerShipInBackground(string regPath, bool includeSubKeys)
+        {
+            lock(OwnerShipTakenPaths)
+            {
+                if(!OwnerShipTakenPaths.Add(regPath)) return;
+            }
+            ThreadPool.QueueUserWorkItem(state =>
+            {
+                try
+                {
+                    if(includeSubKeys) RegTrustedInstaller.TakeRegTreeOwnerShip(regPath);
+                    else RegTrustedInstaller.TakeRegKeyOwnerShip(regPath);
+                }
+                catch { }
+            });
+        }
+
         private void LoadItems(string scenePath)
         {
             if(scenePath == null) return;
-            RegTrustedInstaller.TakeRegKeyOwnerShip(scenePath);
+            TakeOwnerShipInBackground(scenePath, false);
             this.LoadShellItems(GetShellPath(scenePath));
             this.LoadShellExItems(GetShellExPath(scenePath));
         }
@@ -293,7 +314,7 @@ namespace ContextMenuManager.Controls
             using(RegistryKey shellKey = RegistryEx.GetRegistryKey(shellPath))
             {
                 if(shellKey == null) return;
-                RegTrustedInstaller.TakeRegTreeOwnerShip(shellKey.Name);
+                TakeOwnerShipInBackground(shellKey.Name, true);
                 foreach(string keyName in shellKey.GetSubKeyNames())
                 {
                     this.AddItem(new ShellItem($@"{shellPath}\{keyName}"));
@@ -308,7 +329,7 @@ namespace ContextMenuManager.Controls
             {
                 if(shellExKey == null) return;
                 bool isDragDrop = Scene == Scenes.DragDrop;
-                RegTrustedInstaller.TakeRegTreeOwnerShip(shellExKey.Name);
+                TakeOwnerShipInBackground(shellExKey.Name, true);
                 Dictionary<string, Guid> dic = ShellExItem.GetPathAndGuids(shellExPath, isDragDrop);
                 FoldGroupItem groupItem = null;
                 if(isDragDrop)
@@ -584,6 +605,46 @@ namespace ContextMenuManager.Controls
                         }
                     }
                 }
+            }
+            this.LoadPackagedMenuItems();
+        }
+
+        /// <summary>词典之外，打包应用清单里登记的 Win11 新式右键菜单（如百度网盘“上传到百度网盘”）</summary>
+        private void LoadPackagedMenuItems()
+        {
+            List<Guid> uwpGuids = this.Controls.OfType<UwpModeItem>().Select(item => item.Guid).ToList();
+            var groups = PackagedMenus.GetAll()
+                .Where(menu => !uwpGuids.Contains(menu.Clsid) && menu.ItemTypes.Any(type => PackagedItemTypeMatchesScene(type)))
+                .GroupBy(menu => menu.PackageFullName, StringComparer.OrdinalIgnoreCase);
+            foreach(var group in groups)
+            {
+                this.AddItem(new PackagedMenuItem(group.ToList()));
+            }
+        }
+
+        private bool PackagedItemTypeMatchesScene(string type)
+        {
+            switch(Scene)
+            {
+                case Scenes.File:
+                    return type == "*";
+                case Scenes.Directory:
+                    return type.Equals("Directory", StringComparison.OrdinalIgnoreCase);
+                case Scenes.Folder:
+                    return type.Equals("Folder", StringComparison.OrdinalIgnoreCase);
+                case Scenes.Background:
+                    return type.Equals(@"Directory\Background", StringComparison.OrdinalIgnoreCase);
+                case Scenes.Desktop:
+                    return type.Equals(@"Directory\Background", StringComparison.OrdinalIgnoreCase)
+                        || type.Equals("DesktopBackground", StringComparison.OrdinalIgnoreCase);
+                case Scenes.Drive:
+                    return type.Equals("Drive", StringComparison.OrdinalIgnoreCase);
+                case Scenes.AllObjects:
+                    return type.Equals("AllFilesystemObjects", StringComparison.OrdinalIgnoreCase);
+                case Scenes.CustomExtension:
+                    return CurrentExtension != null && type.Equals(CurrentExtension, StringComparison.OrdinalIgnoreCase);
+                default:
+                    return false;
             }
         }
 

@@ -17,7 +17,7 @@ namespace ContextMenuManager.Controls
         /// <summary>Shell公共引用子菜单注册表项路径</summary>
         public const string CommandStorePath = @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell";
 
-        private const string OpenInNewWindowPath = @"HKEY_CLASSES_ROOT\Folder\shell\opennewwindow";
+        internal const string OpenInNewWindowPath = @"HKEY_CLASSES_ROOT\Folder\shell\opennewwindow";
 
         /// <summary>Shell类型菜单特殊注册表项名默认名称</summary>
         /// <remarks>字符串资源在windows.storage.dll里面</remarks>

@@ -4,6 +4,7 @@ using ContextMenuManager.Methods;
 using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
 
@@ -11,8 +12,17 @@ namespace ContextMenuManager.Controls
 {
     sealed class OpenWithList : MyList
     {
+        /// <summary>当前查看的扩展名（如 .md）；为 null 时显示通用的“所有程序”列表</summary>
+        public static string CurrentExtension { get; set; }
+
         public void LoadItems()
         {
+            if(CurrentExtension != null)
+            {
+                this.LoadExtensionItems();
+                this.InsertItem(new ExtensionSelectItem(this), 0);
+                return;
+            }
             this.LoadOpenWithItems();
             this.SortItemByText();
             this.AddNewItem();
@@ -22,6 +32,24 @@ namespace ContextMenuManager.Controls
                 Visible = WinOsVersion.Current >= WinOsVersion.Win8
             };
             this.InsertItem(storeItem, 1);
+            this.InsertItem(new ExtensionSelectItem(this), 0);
+        }
+
+        public void ReloadItems()
+        {
+            this.ClearItems();
+            this.LoadItems();
+        }
+
+        /// <summary>按扩展名列出“打开方式”菜单里的程序，和系统右键菜单里看到的一致</summary>
+        private void LoadExtensionItems()
+        {
+            var handlers = OpenWithHandlers.GetHandlers(CurrentExtension)
+                .OrderBy(h => h.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            foreach(OpenWithHandler handler in handlers)
+            {
+                this.AddItem(new ExtOpenWithItem(handler));
+            }
         }
 
         private void LoadOpenWithItems()
@@ -65,10 +93,59 @@ namespace ContextMenuManager.Controls
             {
                 using(NewOpenWithDialog dlg = new NewOpenWithDialog())
                 {
+                    //第 0 项是扩展名选择，第 1 项是新建，第 2 项是应用商店
                     if(dlg.ShowDialog() == DialogResult.OK)
-                        this.InsertItem(new OpenWithItem(dlg.RegPath), 2);
+                        this.InsertItem(new OpenWithItem(dlg.RegPath), 3);
                 }
             };
+        }
+
+        /// <summary>列表顶部：选择要查看“打开方式”菜单的扩展名，或回到通用的所有程序列表</summary>
+        sealed class ExtensionSelectItem : MyListItem
+        {
+            public ExtensionSelectItem(OpenWithList list)
+            {
+                this.list = list;
+                this.AddCtr(btnSelect);
+                this.AddCtr(btnReset);
+                btnReset.Visible = CurrentExtension != null;
+                ToolTipBox.SetToolTip(btnSelect, AppString.Dialog.SelectExtension);
+                ToolTipBox.SetToolTip(btnReset, AppString.Other.OpenWithAllPrograms);
+                if(CurrentExtension == null)
+                {
+                    this.Text = AppString.Other.OpenWithSelectExtension;
+                    this.Image = AppImage.Custom;
+                }
+                else
+                {
+                    this.Text = AppString.Other.OpenWithCurrentExtension.Replace("%s", CurrentExtension);
+                    using(Icon icon = ResourceIcon.GetExtensionIcon(CurrentExtension))
+                        this.Image = icon?.ToBitmap() ?? AppImage.Custom;
+                }
+                btnSelect.MouseDown += (sender, e) => SelectExtension();
+                this.MouseDoubleClick += (sender, e) => SelectExtension();
+                btnReset.MouseDown += (sender, e) =>
+                {
+                    CurrentExtension = null;
+                    list.ReloadItems();
+                };
+            }
+
+            readonly OpenWithList list;
+            readonly PictureButton btnSelect = new PictureButton(AppImage.Select);
+            readonly PictureButton btnReset = new PictureButton(AppImage.Home);
+
+            private void SelectExtension()
+            {
+                using(FileExtensionDialog dlg = new FileExtensionDialog())
+                {
+                    dlg.Selected = CurrentExtension?.Substring(1);
+                    if(dlg.ShowDialog() != DialogResult.OK) return;
+                    if(string.IsNullOrEmpty(dlg.Extension) || dlg.Extension == ".") return;
+                    CurrentExtension = dlg.Extension;
+                }
+                list.ReloadItems();
+            }
         }
     }
 }

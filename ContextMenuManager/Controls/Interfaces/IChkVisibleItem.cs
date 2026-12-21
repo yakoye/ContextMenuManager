@@ -15,7 +15,12 @@ namespace ContextMenuManager.Controls.Interfaces
         {
             MyListItem listItem = (MyListItem)item;
             listItem.AddCtr(this);
-            this.CheckChanged += () => item.ItemVisible = this.Checked;
+            this.CheckChanged += () =>
+            {
+                item.ItemVisible = this.Checked;
+                //记下用户关掉的项，下次启动时被其他软件重新打开的会自动再关掉
+                DisableRules.OnItemVisibleChanged(item);
+            };
             listItem.ParentChanged += (sender, e) =>
             {
                 if(listItem.IsDisposed) return;
