@@ -8,7 +8,11 @@
     <OutputType>WinExe</OutputType>
     <RootNamespace>ContextMenuManager</RootNamespace>
     <AssemblyName>ContextMenuManager</AssemblyName>
-    <TargetFrameworkVersion>v4.0</TargetFrameworkVersion>
+    <!-- 默认编 4.8；编 4.0 版（兼容 Win7/Win8 等旧系统）时命令行传 /p:TargetFrameworkVersion=v4.0，见根目录 build.ps1 -->
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <!-- net48 / net40：不同目标框架的输出和中间文件分目录存放，互不覆盖 -->
+    <FrameworkDirName>net$(TargetFrameworkVersion.Replace('v', '').Replace('.', ''))</FrameworkDirName>
+    <IntermediateOutputPath>obj\$(Configuration)\$(FrameworkDirName)\</IntermediateOutputPath>
     <FileAlignment>512</FileAlignment>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
     <Deterministic>true</Deterministic>
@@ -35,7 +39,7 @@
     <DebugSymbols>true</DebugSymbols>
     <DebugType>full</DebugType>
     <Optimize>false</Optimize>
-    <OutputPath>bin\Debug\</OutputPath>
+    <OutputPath>bin\Debug\$(FrameworkDirName)\</OutputPath>
     <DefineConstants>DEBUG;TRACE</DefineConstants>
     <ErrorReport>send</ErrorReport>
     <WarningLevel>4</WarningLevel>
@@ -52,7 +56,7 @@
     <PlatformTarget>AnyCPU</PlatformTarget>
     <DebugType>none</DebugType>
     <Optimize>true</Optimize>
-    <OutputPath>bin\Release\</OutputPath>
+    <OutputPath>bin\Release\$(FrameworkDirName)\</OutputPath>
     <DefineConstants>TRACE</DefineConstants>
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
@@ -470,8 +474,18 @@
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
     </EmbeddedResource>
   </ItemGroup>
-  <ItemGroup />
+  <ItemGroup>
+    <!-- 各版本 .NET Framework 的引用程序集从 NuGet 取，本机不用装对应的 Developer Pack（本机没有 4.0 的） -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <!-- App.config 里的 sku 写的是 4.8；输出的 .exe.config 按实际目标框架改写，4.0 版才不会要求用户装 4.8 -->
+  <Target Name="SetSupportedRuntimeSku" AfterTargets="CopyFilesToOutputDirectory" Condition="Exists('$(TargetPath).config')">
+    <XmlPoke XmlInputPath="$(TargetPath).config" Query="/configuration/startup/supportedRuntime/@sku" Value=".NETFramework,Version=$(TargetFrameworkVersion)" />
+  </Target>
   <PropertyGroup>
     <PreBuildEvent>
     </PreBuildEvent>
