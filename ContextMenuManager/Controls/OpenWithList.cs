@@ -41,6 +41,22 @@ namespace ContextMenuManager.Controls
             this.LoadItems();
         }
 
+        /// <summary>改名后按系统接口重新读一遍名称，就地更新各项文字（不重建列表，滚动位置不变）</summary>
+        public void RefreshExtensionNames()
+        {
+            if(CurrentExtension == null) return;
+            var handlers = OpenWithHandlers.GetHandlers(CurrentExtension);
+            foreach(ExtOpenWithItem item in this.Controls.OfType<ExtOpenWithItem>())
+            {
+                OpenWithHandler fresh = handlers.Find(h =>
+                    string.Equals(h.ExePath, item.Handler.ExePath, StringComparison.OrdinalIgnoreCase)
+                    && h.KeyPaths.SequenceEqual(item.Handler.KeyPaths, StringComparer.OrdinalIgnoreCase));
+                if(fresh == null || fresh.Name == item.Handler.Name) continue;
+                item.Handler.Name = fresh.Name;
+                item.UpdateText();
+            }
+        }
+
         /// <summary>按扩展名列出“打开方式”菜单里的程序，和系统右键菜单里看到的一致</summary>
         private void LoadExtensionItems()
         {

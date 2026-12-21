@@ -55,9 +55,11 @@ namespace ContextMenuManager.Methods
                 };
                 foreach(Candidate c in candidates)
                 {
+                    //打包应用没有程序路径，只能按名称对应；改过名的按改后的名称（默认动词上的 FriendlyAppName）对应
                     bool same = (handler.ExePath != null && PathEquals(c.ExePath, handler.ExePath))
                         || (!string.IsNullOrEmpty(c.AppName) && (c.AppName.Equals(sh.Name, StringComparison.OrdinalIgnoreCase)
-                            || (c.IsPackaged && c.AppName.Equals(sh.UIName, StringComparison.OrdinalIgnoreCase))));
+                            || (c.IsPackaged && c.AppName.Equals(sh.UIName, StringComparison.OrdinalIgnoreCase))))
+                        || (c.IsPackaged && !string.IsNullOrEmpty(c.CustomName) && c.CustomName.Equals(sh.UIName, StringComparison.OrdinalIgnoreCase));
                     if(same && !handler.KeyPaths.Contains(c.KeyPath, StringComparer.OrdinalIgnoreCase))
                     {
                         handler.KeyPaths.Add(c.KeyPath);
@@ -75,7 +77,8 @@ namespace ContextMenuManager.Methods
                 string exePath = group.Select(c => c.ExePath).FirstOrDefault(p => p != null);
                 OpenWithHandler handler = new OpenWithHandler
                 {
-                    Name = group.Select(c => c.AppName).FirstOrDefault(n => !string.IsNullOrEmpty(n)) ?? GetFileDescription(exePath) ?? RegistryEx.GetKeyName(first.KeyPath),
+                    Name = group.Select(c => c.CustomName).FirstOrDefault(n => !string.IsNullOrEmpty(n))
+                        ?? group.Select(c => c.AppName).FirstOrDefault(n => !string.IsNullOrEmpty(n)) ?? GetFileDescription(exePath) ?? RegistryEx.GetKeyName(first.KeyPath),
                     ExePath = exePath,
                     IconLocation = group.Select(c => c.IconLocation).FirstOrDefault(i => !string.IsNullOrEmpty(i)) ?? exePath,
                     Shown = false
@@ -115,12 +118,136 @@ namespace ContextMenuManager.Methods
             }
         }
 
+        #region 重命名
+
+        //菜单里的名称按下面的优先级取（在 180 上用 SHAssocEnumHandlers 实测）：
+        //  ProgID\shell\<默认动词> 的 FriendlyAppName  —— 只影响这个 ProgID
+        //  Applications\xxx.exe 的 FriendlyAppName      —— 影响所有用 xxx.exe 的项（不管装在哪个目录）
+        //  MuiCache 里 “<exe 完整路径>.FriendlyAppName”  —— 按完整路径，是系统从 exe 版本信息读出的缓存
+        //改名时把原来的值存到“值名.ContextMenuManagerOriginal”（原来没有就存空串），还原时放回去
+        private const string FriendlyAppName = "FriendlyAppName";
+        private const string OriginalNameSuffix = ".ContextMenuManagerOriginal";
+        private const string MuiCachePath = @"HKEY_CURRENT_USER\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache";
+
+        private sealed class NameTarget
+        {
+            public string KeyPath;
+            public string ValueName;
+            public string BackupName => ValueName + OriginalNameSuffix;
+        }
+
+        private static bool IsApplicationsKey(string keyPath)
+            => keyPath.IndexOf(@"\Applications\", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        /// <summary>改这一项的名称要写到哪里；返回 null 表示不支持</summary>
+        private static NameTarget GetNameTarget(OpenWithHandler handler)
+        {
+            string progId = handler.KeyPaths.Find(path => !IsApplicationsKey(path));
+            if(progId != null)
+            {
+                string verbPath = GetDefaultVerbPath(progId);
+                if(verbPath != null) return new NameTarget { KeyPath = verbPath, ValueName = FriendlyAppName };
+            }
+            string appKey = handler.KeyPaths.Find(IsApplicationsKey);
+            if(appKey != null) return new NameTarget { KeyPath = appKey, ValueName = FriendlyAppName };
+            if(handler.ExePath != null) return new NameTarget { KeyPath = MuiCachePath, ValueName = handler.ExePath + "." + FriendlyAppName };
+            return null;
+        }
+
+        /// <summary>ProgID 默认动词（shell 的默认值，没有就用 open 或第一个）的完整路径</summary>
+        private static string GetDefaultVerbPath(string progIdPath)
+        {
+            using(RegistryKey shellKey = RegistryEx.GetRegistryKey($@"{progIdPath}\shell"))
+            {
+                if(shellKey == null) return null;
+                List<string> verbs = shellKey.GetSubKeyNames().ToList();
+                if(verbs.Count == 0) return null;
+                string verb = shellKey.GetValue("")?.ToString();
+                if(string.IsNullOrEmpty(verb) || !verbs.Contains(verb, StringComparer.OrdinalIgnoreCase))
+                    verb = verbs.Find(v => v.Equals("open", StringComparison.OrdinalIgnoreCase)) ?? verbs[0];
+                return $@"{progIdPath}\shell\{verb}";
+            }
+        }
+
+        public static bool CanRename(OpenWithHandler handler) => GetNameTarget(handler) != null;
+
+        /// <summary>是否被本程序改过名</summary>
+        public static bool IsRenamed(OpenWithHandler handler)
+        {
+            NameTarget target = GetNameTarget(handler);
+            return target != null && Registry.GetValue(target.KeyPath, target.BackupName, null) != null;
+        }
+
+        /// <summary>
+        /// 改名。others 是同一扩展名下的其他项：改 Applications\xxx.exe 会连带改掉同名 exe 的 ProgID 项，
+        /// 所以先把它们当前的名称固定在各自的 ProgID 上，保持不变
+        /// </summary>
+        public static void Rename(OpenWithHandler handler, IEnumerable<OpenWithHandler> others, string newName)
+        {
+            NameTarget target = GetNameTarget(handler);
+            if(target == null) return;
+            if(target.ValueName == FriendlyAppName && IsApplicationsKey(target.KeyPath) && handler.ExePath != null)
+            {
+                string exeName = Path.GetFileName(handler.ExePath);
+                foreach(OpenWithHandler other in others)
+                {
+                    if(other == handler || other.ExePath == null) continue;
+                    if(!Path.GetFileName(other.ExePath).Equals(exeName, StringComparison.OrdinalIgnoreCase)) continue;
+                    NameTarget otherTarget = GetNameTarget(other);
+                    if(otherTarget == null || IsApplicationsKey(otherTarget.KeyPath) || otherTarget.KeyPath == MuiCachePath) continue;
+                    if(Registry.GetValue(otherTarget.KeyPath, FriendlyAppName, null) != null) continue;
+                    SetName(otherTarget, other.Name);
+                }
+            }
+            SetName(target, newName);
+            NotifyAssocChanged();
+        }
+
+        /// <summary>还原成改名前的名称</summary>
+        public static void ResetName(OpenWithHandler handler)
+        {
+            NameTarget target = GetNameTarget(handler);
+            if(target == null) return;
+            object backup = Registry.GetValue(target.KeyPath, target.BackupName, null);
+            if(backup == null) return;
+            string original = backup.ToString();
+            //备份为空串表示原来没有这个值
+            if(original.Length == 0) RegistryEx.DeleteValue(target.KeyPath, target.ValueName);
+            else Registry.SetValue(target.KeyPath, target.ValueName, original);
+            RegistryEx.DeleteValue(target.KeyPath, target.BackupName);
+            NotifyAssocChanged();
+        }
+
+        private static void SetName(NameTarget target, string name)
+        {
+            if(Registry.GetValue(target.KeyPath, target.BackupName, null) == null)
+            {
+                string original = Registry.GetValue(target.KeyPath, target.ValueName, null)?.ToString() ?? "";
+                Registry.SetValue(target.KeyPath, target.BackupName, original);
+            }
+            Registry.SetValue(target.KeyPath, target.ValueName, name);
+        }
+
+        [DllImport("shell32.dll")]
+        private static extern void SHChangeNotify(int wEventId, int uFlags, IntPtr dwItem1, IntPtr dwItem2);
+
+        /// <summary>通知资源管理器文件关联变了，重新读取菜单名称</summary>
+        private static void NotifyAssocChanged()
+        {
+            const int SHCNE_ASSOCCHANGED = 0x08000000;
+            try { SHChangeNotify(SHCNE_ASSOCCHANGED, 0, IntPtr.Zero, IntPtr.Zero); } catch { }
+        }
+
+        #endregion
+
         #region 注册表候选项
 
         private sealed class Candidate
         {
             public string KeyPath;
             public string ExePath;
+            /// <summary>ProgID 默认动词上的 FriendlyAppName（重命名后的名称）</summary>
+            public string CustomName;
             public string AppName;
             public string IconLocation;
             public bool IsPackaged;
@@ -219,6 +346,8 @@ namespace ContextMenuManager.Methods
                     }
                     else
                     {
+                        string verbPath = GetDefaultVerbPath(keyPath);
+                        if(verbPath != null) c.CustomName = Registry.GetValue(verbPath, FriendlyAppName, null)?.ToString();
                         using(RegistryKey appKey = key.OpenSubKey("Application"))
                         {
                             if(appKey != null)

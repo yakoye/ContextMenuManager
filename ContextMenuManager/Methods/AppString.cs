@@ -122,6 +122,8 @@ namespace ContextMenuManager.Methods
         public static class Menu
         {
             public static string ChangeText { get; set; }
+            public static string RenameOpenWith { get; set; }
+            public static string ResetOpenWithName { get; set; }
             public static string ItemIcon { get; set; }
             public static string ChangeIcon { get; set; }
             public static string AddIcon { get; set; }
