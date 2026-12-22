@@ -26,7 +26,11 @@ namespace ContextMenuManager.Controls
             }
             set
             {
-                if(value) WriteSubKeysValue(ItemXE, RegPath);
+                if(value)
+                {
+                    WriteSubKeysValue(ItemXE, RegPath);
+                    NewMenus.MarkCreated(RegPath);
+                }
                 else RegistryEx.DeleteKeyTree(RegPath);
             }
         }
@@ -185,6 +189,7 @@ namespace ContextMenuManager.Controls
                 {
                     string regPath = ObjectPath.GetNewPathWithIndex(this.RegPath, ObjectPath.PathType.Registry);
                     Registry.SetValue(regPath, "", this.Guid.ToString("B"));
+                    NewMenus.MarkCreated(regPath);
                 }
                 else
                 {

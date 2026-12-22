@@ -323,10 +323,14 @@ namespace ContextMenuManager.Controls
         public static void EnsureOwnerShip(IChkVisibleItem item)
         {
             string regPath = (item as ShellItem)?.RegPath ?? (item as ShellExItem)?.RegPath;
-            if(regPath == null) return;
+            if(regPath != null) EnsureOwnerShip(regPath, item is ShellExItem);
+        }
+
+        public static void EnsureOwnerShip(string regPath, bool isShellEx)
+        {
             //ShellEx 项的开关是在 ShellEx\ContextMenuHandlers 和 ShellEx\-ContextMenuHandlers 之间挪动，上两级也要能写
             string parentPath = RegistryEx.GetParentPath(regPath);
-            if(item is ShellExItem) RegTrustedInstaller.TakeRegKeyOwnerShip(RegistryEx.GetParentPath(parentPath));
+            if(isShellEx) RegTrustedInstaller.TakeRegKeyOwnerShip(RegistryEx.GetParentPath(parentPath));
             RegTrustedInstaller.TakeRegKeyOwnerShip(parentPath);
             RegTrustedInstaller.TakeRegTreeOwnerShip(regPath);
         }
@@ -471,6 +475,7 @@ namespace ContextMenuManager.Controls
                         string dstPath = ObjectPath.GetNewPathWithIndex($@"{shellPath}\{keyName}", ObjectPath.PathType.Registry);
 
                         RegistryEx.CopyTo(srcPath, dstPath);
+                        NewMenus.MarkCreated(dstPath);
                         this.AddItem(new ShellItem(dstPath));
                     }
                 }
@@ -494,7 +499,7 @@ namespace ContextMenuManager.Controls
                 if(!str1.Equals(str2))
                 {
                     MainForm mainForm = (MainForm)this.FindForm();
-                    mainForm.JumpItem(mainForm.ToolBar.SelectedIndex, mainForm.SideBar.SelectedIndex);
+                    mainForm.ReloadPages();
                 }
             };
         }
@@ -507,6 +512,7 @@ namespace ContextMenuManager.Controls
                 dlg.ScenePath = scenePath;
                 dlg.ShellPath = shellPath;
                 if(dlg.ShowDialog() != DialogResult.OK) return;
+                NewMenus.MarkCreated(dlg.NewItemRegPath);
                 for(int i = 0; i < this.Controls.Count; i++)
                 {
                     if(this.Controls[i] is NewItem)
@@ -561,6 +567,7 @@ namespace ContextMenuManager.Controls
                         string part = isDragDrop ? ShellExItem.DdhParts[0] : ShellExItem.CmhParts[0];
                         string regPath = $@"{shellExPath}\{part}\{guid:B}";
                         Registry.SetValue(regPath, "", guid.ToString("B"));
+                        NewMenus.MarkCreated(regPath);
                         ShellExItem item = new ShellExItem(guid, regPath);
                         for(int i = 0; i < this.Controls.Count; i++)
                         {

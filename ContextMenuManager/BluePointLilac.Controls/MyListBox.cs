@@ -41,6 +41,67 @@ namespace BluePointLilac.Controls
             this.Dock = DockStyle.Top;
             this.DoubleBuffered = true;
             this.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            this.MouseWheel += (sender, e) =>
+            {
+                foreach(Control ctr in this.Controls) ctr.ContextMenuStrip?.Close();
+            };
+        }
+
+        private Control resizeSource;
+        /// <summary>所在容器改变大小时调整各项宽度（整个列表只订阅一次，不随列表项增加、残留）</summary>
+        protected override void OnParentChanged(EventArgs e)
+        {
+            base.OnParentChanged(e);
+            if(resizeSource != null) resizeSource.Resize -= OwnerResize;
+            resizeSource = this.Parent;
+            if(resizeSource != null) resizeSource.Resize += OwnerResize;
+        }
+
+        private void OwnerResize(object sender, EventArgs e)
+        {
+            this.SuspendLayout();
+            foreach(Control ctr in this.Controls) ResizeItem(ctr);
+            this.ResumeLayout();
+        }
+
+        private void ResizeItem(Control item)
+        {
+            if(this.Parent != null) item.Width = this.Parent.Width - item.Margin.Horizontal;
+        }
+
+        /// <summary>加载一批列表项：中途不排版，全部加完再排一次</summary>
+        public void LoadInBatch(Action load)
+        {
+            Control parent = this.Parent;
+            parent?.SuspendLayout();
+            this.SuspendLayout();
+            try { load(); }
+            finally
+            {
+                this.ResumeLayout();
+                parent?.ResumeLayout();
+            }
+        }
+
+        /// <summary>
+        /// 空闲预加载后提前把各列表项的窗口建好（此时排版已完成，不会反复调整），显示时就不用再等。
+        /// 每次最多做 maxMilliseconds，免得卡住界面，返回是否已全部建好
+        /// </summary>
+        public bool CreateHandles(int maxMilliseconds)
+        {
+            void Create(Control ctr)
+            {
+                if(ctr.Handle == IntPtr.Zero) return;
+                foreach(Control child in ctr.Controls) Create(child);
+            }
+            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+            foreach(Control item in this.Controls)
+            {
+                if(item.IsHandleCreated) continue;
+                if(watch.ElapsedMilliseconds >= maxMilliseconds) return false;
+                Create(item);
+            }
+            return true;
         }
 
         private MyListItem hoveredItem;
@@ -75,10 +136,7 @@ namespace BluePointLilac.Controls
             this.SuspendLayout();
             item.Parent = this;
             item.MouseEnter += (sender, e) => HoveredItem = item;
-            this.MouseWheel += (sender, e) => item.ContextMenuStrip?.Close();
-            void ResizeItem() => item.Width = Owner.Width - item.Margin.Horizontal;
-            Owner.Resize += (sender, e) => ResizeItem();
-            ResizeItem();
+            ResizeItem(item);
             this.ResumeLayout();
         }
 
@@ -126,9 +184,11 @@ namespace BluePointLilac.Controls
         {
             List<MyListItem> items = new List<MyListItem>();
             foreach(MyListItem item in this.Controls) items.Add(item);
+            this.SuspendLayout();
             this.Controls.Clear();
             items.Sort(new TextComparer());
             items.ForEach(item => this.AddItem(item));
+            this.ResumeLayout();
         }
 
         public class TextComparer : IComparer<MyListItem>

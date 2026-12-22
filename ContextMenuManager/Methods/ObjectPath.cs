@@ -1,6 +1,7 @@
 ﻿using BluePointLilac.Methods;
 using Microsoft.Win32;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -44,14 +45,15 @@ namespace ContextMenuManager.Methods
         }
 
 
-        public static readonly Dictionary<string, string> FilePathDic = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        //后台预读时会和界面线程同时用到
+        public static readonly ConcurrentDictionary<string, string> FilePathDic = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         /// <summary>从包含现有文件路径的命令语句中提取文件路径</summary>
         /// <param name="command">命令语句</param>
         /// <returns>成功提取返回现有文件路径，否则返回值为null</returns>
         public static string ExtractFilePath(string command)
         {
             if(command.IsNullOrWhiteSpace()) return null;
-            if(FilePathDic.ContainsKey(command)) return FilePathDic[command];
+            if(FilePathDic.TryGetValue(command, out string knownPath)) return knownPath;
             else
             {
                 string filePath = null;
@@ -65,7 +67,7 @@ namespace ContextMenuManager.Methods
                         string fileName = arr[0];
                         if(GetFullFilePath(fileName, out filePath))
                         {
-                            FilePathDic.Add(command, filePath);
+                            FilePathDic[command] = filePath;
                             return filePath;
                         }
                         if(arr.Length > 1)
@@ -106,7 +108,7 @@ namespace ContextMenuManager.Methods
                         {
                             if(GetFullFilePath(path, out filePath))
                             {
-                                FilePathDic.Add(command, filePath);
+                                FilePathDic[command] = filePath;
                                 return filePath;
                             }
                         }
@@ -115,7 +117,7 @@ namespace ContextMenuManager.Methods
                     }
                     while(index != -1);
                 }
-                FilePathDic.Add(command, null);
+                FilePathDic[command] = null;
                 return null;
             }
         }

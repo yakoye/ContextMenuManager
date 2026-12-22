@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace ContextMenuManager
@@ -27,11 +28,13 @@ namespace ContextMenuManager
             SideBar.HoverIndexChanged += (sender, e) => ShowItemInfo();
             SideBar.SelectIndexChanged += (sender, e) => SwitchItem();
             this.Shown += (sender, e) => FirstRunDownloadLanguage();
-            this.Shown += (sender, e) => preloadTimer.Start();
+            Application.AddMessageFilter(new BodyInputFilter(this));
             this.Shown += (sender, e) => ShowReappliedRules();
+            this.Shown += (sender, e) => StartPreload();
             VisibleCheckBox.ItemVisibleChanged += SyncBlockedItems;
             preloadTimer.Tick += (sender, e) => PreloadNextScene();
             this.FormClosing += (sender, e) => CloseMainForm();
+            AddCachedPages();
             HoveredToShowItemPath();
             DragDropToAnalysis();
             AddContextMenus();
@@ -62,10 +65,33 @@ namespace ContextMenuManager
             = GeneralShellScenes.ToDictionary(scene => scene, scene => new ShellList { Scene = scene });
         /// <summary>已加载好、内容有效的场景列表</summary>
         readonly HashSet<ShellList> loadedSceneLists = new HashSet<ShellList>();
-        /// <summary>去过可能改动主页场景注册表项的页面，回到主页时要作废缓存</summary>
+        /// <summary>在可能改动主页场景注册表项的页面操作过，回到主页时要作废缓存</summary>
         bool sceneListsMaybeStale = false;
         /// <summary>空闲时逐页预加载场景列表</summary>
         readonly System.Windows.Forms.Timer preloadTimer = new System.Windows.Forms.Timer { Interval = 50 };
+
+        /// <summary>加载较慢的其他页面，加载后同样保留，切换时直接显示</summary>
+        sealed class CachedPage
+        {
+            public int ToolBarIndex;
+            public int SideBarIndex;
+            public MyList List;
+            public Action Load;
+            /// <summary>内容来源的特征（如文件夹内容），和加载时的不同就重新加载；null 表示没有</summary>
+            public Func<string> GetState;
+            public string LoadedState;
+            public bool IsLoaded;
+            /// <summary>加载后在别的页面操作过，内容可能变了，下次显示时重新加载</summary>
+            public bool IsStale;
+            /// <summary>空闲时预加载过（不管成没成功），不再重复</summary>
+            public bool IsPreloaded;
+        }
+        readonly List<CachedPage> cachedPages = new List<CachedPage>();
+        /// <summary>慢的读取（扫描扩展名、取程序图标）在后台线程做完之后才预加载对应的页面</summary>
+        volatile bool prefetchDone = false;
+        /// <summary>刚预加载完、正在分批建窗口的列表</summary>
+        MyList creatingHandlesList = null;
+
         readonly ShellNewList shellNewList = new ShellNewList();
         readonly SendToList sendToList = new SendToList();
         readonly OpenWithList openWithList = new OpenWithList();
@@ -237,6 +263,79 @@ namespace ContextMenuManager
             }
         }
 
+        private void AddCachedPages()
+        {
+            cachedPages.AddRange(new[]
+            {
+                new CachedPage { ToolBarIndex = 0, SideBarIndex = 11, List = shellNewList, Load = shellNewList.LoadItems },
+                new CachedPage { ToolBarIndex = 0, SideBarIndex = 12, List = sendToList, Load = sendToList.LoadItems, GetState = SendToList.GetFolderState },
+                new CachedPage { ToolBarIndex = 0, SideBarIndex = 13, List = openWithList, Load = openWithList.LoadItems },
+                new CachedPage { ToolBarIndex = 0, SideBarIndex = 15, List = winXList, Load = winXList.LoadItems, GetState = WinXList.GetFolderState },
+                new CachedPage { ToolBarIndex = 2, SideBarIndex = 0, List = enhanceMenusList, Load = enhanceMenusList.LoadItems },
+                new CachedPage { ToolBarIndex = 2, SideBarIndex = 1, List = detailedEditList, Load = detailedEditList.LoadItems }
+            });
+        }
+
+        private void ShowCachedPage(MyList list)
+        {
+            CachedPage page = cachedPages.Find(p => p.List == list);
+            if(!page.IsLoaded || page.IsStale || page.GetState?.Invoke() != page.LoadedState) LoadCachedPage(page);
+            list.Visible = true;
+        }
+
+        private static void LoadCachedPage(CachedPage page)
+        {
+            page.IsLoaded = false;
+            page.List.ClearItems();
+            page.List.LoadInBatch(page.Load);
+            page.LoadedState = page.GetState?.Invoke();
+            page.IsLoaded = page.IsPreloaded = true;
+            page.IsStale = false;
+        }
+
+        /// <summary>
+        /// 用户在当前页面点击或按键：可能改了什么，其他页面里受影响的下次显示时重新加载。
+        /// 只是切换页面看看、没有操作的，不用重新加载
+        /// </summary>
+        private void OnBodyInput()
+        {
+            int tab = ToolBar.SelectedIndex, index = SideBar.SelectedIndex;
+            //“其他规则”页（增强菜单、详细编辑、公共引用、自定义注册表路径等）和“菜单分析”能改动主页各场景的注册表项，
+            //“关于”里的程序设置（隐藏已禁用项目等）影响列表显示
+            if(tab == 2 || tab == 4 || (tab == 1
+                && TypeShellScenes.ElementAtOrDefault(index) == ShellList.Scenes.MenuAnalysis)) sceneListsMaybeStale = true;
+            foreach(CachedPage page in cachedPages)
+            {
+                if(page.ToolBarIndex == tab && page.SideBarIndex == index) continue;
+                //主页里这几页（新建、发送到、打开方式、Win+X）和主页其他页互不影响；增强菜单、详细编辑会受所有页影响
+                if(page.ToolBarIndex != 0 || tab != 0) page.IsStale = true;
+            }
+        }
+
+        /// <summary>留意主体区域里的点击和按键，所有改动都从这些操作开始（右键菜单、对话框也是点出来的）</summary>
+        sealed class BodyInputFilter : IMessageFilter
+        {
+            public BodyInputFilter(MainForm form) { this.form = form; }
+            readonly MainForm form;
+
+            public bool PreFilterMessage(ref Message m)
+            {
+                const int WM_KEYDOWN = 0x100, WM_SYSKEYDOWN = 0x104, WM_LBUTTONDOWN = 0x201, WM_LBUTTONDBLCLK = 0x203,
+                    WM_RBUTTONDOWN = 0x204, WM_MBUTTONDOWN = 0x207, WM_MOUSEWHEEL = 0x20A;
+                switch(m.Msg)
+                {
+                    case WM_KEYDOWN: case WM_SYSKEYDOWN: case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
+                    case WM_RBUTTONDOWN: case WM_MBUTTONDOWN: case WM_MOUSEWHEEL:
+                        Control ctr = FromChildHandle(m.HWnd);
+                        //滚轮只有在下拉框上才会改动内容
+                        if(m.Msg == WM_MOUSEWHEEL && !(ctr is ComboBox)) break;
+                        if(ctr != null && form.MainBody.Contains(ctr)) form.OnBodyInput();
+                        break;
+                }
+                return false;
+            }
+        }
+
         private void RefreshApp()
         {
             this.Cursor = Cursors.WaitCursor;
@@ -245,8 +344,8 @@ namespace ContextMenuManager
             GuidInfo.ReloadDics();
             XmlDicHelper.ReloadDics();
             PackagedMenus.Reset();
-            InvalidateSceneLists();
-            this.SwitchItem();
+            OpenWithItem.ClearFileImages();
+            ReloadPages();
             this.Cursor = Cursors.Default;
         }
 
@@ -268,14 +367,7 @@ namespace ContextMenuManager
 
         private void SwitchItem()
         {
-            //“其他规则”页（增强菜单、详细编辑、公共引用、自定义注册表路径等）和“菜单分析”能改动主页各场景的注册表项，
-            //“关于”里的程序设置（隐藏已禁用项目等）影响列表显示，去过这些页面再回到主页时，作废缓存的列表重新加载
-            if(ToolBar.SelectedIndex == 2 || ToolBar.SelectedIndex == 4 || (ToolBar.SelectedIndex == 1
-                && TypeShellScenes.ElementAtOrDefault(SideBar.SelectedIndex) == ShellList.Scenes.MenuAnalysis))
-            {
-                sceneListsMaybeStale = true;
-            }
-            else if(ToolBar.SelectedIndex == 0 && sceneListsMaybeStale)
+            if(ToolBar.SelectedIndex == 0 && sceneListsMaybeStale)
             {
                 sceneListsMaybeStale = false;
                 InvalidateSceneLists();
@@ -283,9 +375,11 @@ namespace ContextMenuManager
             foreach(Control ctr in MainControls)
             {
                 ctr.Visible = false;
-                if(ctr is MyList list && !(ctr is ShellList sl && sceneLists.ContainsValue(sl))) list.ClearItems();
+                if(ctr is MyList list && !(ctr is ShellList sl && sceneLists.ContainsValue(sl))
+                    && !cachedPages.Any(page => page.List == list)) list.ClearItems();
             }
-            if(ToolBar.SelectedIndex == 0 && loadedSceneLists.Count < sceneLists.Count) preloadTimer.Start();
+            if(ToolBar.SelectedIndex == 0 && (loadedSceneLists.Count < sceneLists.Count
+                || cachedPages.Any(page => !page.IsPreloaded))) preloadTimer.Start();
             if(SideBar.SelectedIndex == -1) return;
             switch(ToolBar.SelectedIndex)
             {
@@ -356,13 +450,13 @@ namespace ContextMenuManager
             switch(SideBar.SelectedIndex)
             {
                 case 11:
-                    shellNewList.LoadItems(); shellNewList.Visible = true; break;
+                    ShowCachedPage(shellNewList); break;
                 case 12:
-                    sendToList.LoadItems(); sendToList.Visible = true; break;
+                    ShowCachedPage(sendToList); break;
                 case 13:
-                    openWithList.LoadItems(); openWithList.Visible = true; break;
+                    ShowCachedPage(openWithList); break;
                 case 15:
-                    winXList.LoadItems(); winXList.Visible = true; break;
+                    ShowCachedPage(winXList); break;
                 default:
                     ShellList list = EnsureSceneLoaded(GeneralShellScenes[SideBar.SelectedIndex]);
                     list.TakePendingOwnerShips();
@@ -415,7 +509,7 @@ namespace ContextMenuManager
             if(!loadedSceneLists.Contains(list))
             {
                 list.ClearItems();
-                list.LoadItems();
+                list.LoadInBatch(list.LoadItems);
                 loadedSceneLists.Add(list);
             }
             return list;
@@ -433,22 +527,108 @@ namespace ContextMenuManager
         {
             if(ToolBar.SelectedIndex != 0) { preloadTimer.Stop(); return; }
             if(MouseButtons != MouseButtons.None) return;
+            if(creatingHandlesList != null)
+            {
+                if(creatingHandlesList.CreateHandles(30)) creatingHandlesList = null;
+                return;
+            }
             foreach(ShellList.Scenes scene in GeneralShellScenes)
             {
                 if(loadedSceneLists.Contains(sceneLists[scene])) continue;
                 ShellList list = sceneLists[scene];
                 list.IsPreloading = true;
-                try { EnsureSceneLoaded(scene); }
+                try { creatingHandlesList = EnsureSceneLoaded(scene); }
                 finally { list.IsPreloading = false; }
                 return;
             }
-            preloadTimer.Stop();
+            //其他页面：等后台读取完成，并且用户停下操作时再加载，免得正在点的时候卡一下
+            CachedPage page = cachedPages.Find(p => !p.IsPreloaded);
+            if(page == null) { preloadTimer.Stop(); return; }
+            if(!prefetchDone || GetIdleMilliseconds() < 500) return;
+            page.IsPreloaded = true;
+            //开启了排序时，加载 Win+X 会整理文件名并提示用户，不能在后台做
+            if(page.List == winXList && AppConfig.WinXSortable) return;
+            try { LoadCachedPage(page); creatingHandlesList = page.List; }
+            catch { page.List.ClearItems(); }//留到用户打开这一页时再加载、报错
+        }
+
+        private void StartPreload()
+        {
+            preloadTimer.Start();
+            System.Threading.ThreadPool.QueueUserWorkItem(state =>
+            {
+                foreach(Action prefetch in new Action[] { ShellNewList.Prefetch, OpenWithList.Prefetch })
+                {
+                    try { prefetch(); }
+                    catch { }
+                }
+                prefetchDone = true;
+                try
+                {
+                    List<NewMenus.Item> items = NewMenus.FindNew();
+                    if(items.Count > 0) this.BeginInvoke(new Action(() => ShowNewMenus(items)));
+                }
+                catch { }
+            });
+        }
+
+        /// <summary>有软件新加了右键菜单：列出来，用户勾选要关掉的</summary>
+        private void ShowNewMenus(List<NewMenus.Item> items)
+        {
+            //正开着别的对话框或按着鼠标时先不打断，过一会儿再提示
+            if(!this.CanFocus || MouseButtons != MouseButtons.None || this.WindowState == FormWindowState.Minimized)
+            {
+                System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1000 };
+                timer.Tick += (sender, e) => { timer.Dispose(); ShowNewMenus(items); };
+                timer.Start();
+                return;
+            }
+            NewMenus.Resolve(items);
+            List<NewMenus.Item> selectedItems;
+            using(NewMenusForm form = new NewMenusForm(items))
+            {
+                DialogResult result = form.ShowDialog(this);
+                if(result != DialogResult.OK && result != DialogResult.No) return;
+                selectedItems = result == DialogResult.OK ? form.SelectedItems : new List<NewMenus.Item>();
+            }
+            NewMenus.MarkKnown(items);
+            if(selectedItems.Count == 0) return;
+            DisableRules.CloseItems(selectedItems.Select(item => item.Rule));
+            if(DisableRules.NeedRestartExplorer) ExplorerRestarter.Show();
+            ReloadPages();
+            if(DisableRules.LastFailed.Count > 0) AppMessageBox.Show(AppString.Message.CloseFailed
+                .Replace("%s", string.Join("\n", DisableRules.LastFailed.Distinct().Select(text => "  · " + text).ToArray())));
+        }
+
+        /// <summary>菜单项在当前页面以外的地方改过，已加载的页面都重新加载</summary>
+        public void ReloadPages()
+        {
+            InvalidateSceneLists();
+            foreach(CachedPage page in cachedPages) page.IsStale = true;
+            SwitchItem();
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LASTINPUTINFO
+        {
+            public int cbSize;
+            public uint dwTime;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+
+        /// <summary>离用户上次动鼠标、键盘过了多少毫秒</summary>
+        private static uint GetIdleMilliseconds()
+        {
+            LASTINPUTINFO info = new LASTINPUTINFO { cbSize = Marshal.SizeOf(typeof(LASTINPUTINFO)) };
+            return GetLastInputInfo(ref info) ? unchecked((uint)Environment.TickCount - info.dwTime) : uint.MaxValue;
         }
 
         private void SwitchTypeItem()
         {
             shellList.Scene = (ShellList.Scenes)TypeShellScenes[SideBar.SelectedIndex];
-            shellList.LoadItems();
+            shellList.LoadInBatch(shellList.LoadItems);
             shellList.Visible = true;
         }
 
@@ -457,9 +637,9 @@ namespace ContextMenuManager
             switch(SideBar.SelectedIndex)
             {
                 case 0:
-                    enhanceMenusList.ScenePath = null; enhanceMenusList.LoadItems(); enhanceMenusList.Visible = true; break;
+                    ShowCachedPage(enhanceMenusList); break;
                 case 1:
-                    detailedEditList.GroupGuid = Guid.Empty; detailedEditList.LoadItems(); detailedEditList.Visible = true; break;
+                    ShowCachedPage(detailedEditList); break;
                 case 3:
                     shellList.Scene = ShellList.Scenes.DragDrop; shellList.LoadItems(); shellList.Visible = true; break;
                 case 4:
@@ -553,7 +733,8 @@ namespace ContextMenuManager
                                     case 2:
                                         AppConfig.ShowFilePath = !tsi.Checked; break;
                                     case 3:
-                                        AppConfig.HideDisabledItems = !tsi.Checked; SwitchItem(); break;
+                                        AppConfig.HideDisabledItems = !tsi.Checked;
+                                        ReloadPages(); break;
                                     case 5:
                                         AppConfig.OpenMoreRegedit = !tsi.Checked; break;
                                     case 6:

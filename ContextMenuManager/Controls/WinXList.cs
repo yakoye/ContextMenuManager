@@ -4,6 +4,7 @@ using ContextMenuManager.Methods;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Windows.Forms;
 
@@ -13,6 +14,17 @@ namespace ContextMenuManager.Controls
     {
         public static readonly string WinXPath = Environment.ExpandEnvironmentVariables(@"%LocalAppData%\Microsoft\Windows\WinX");
         public static readonly string DefaultWinXPath = Environment.ExpandEnvironmentVariables(@"%SystemDrive%\Users\Default\AppData\Local\Microsoft\Windows\WinX");
+
+        /// <summary>文件夹当前内容的特征，和加载时的不同说明在别处改过，要重新加载</summary>
+        public static string GetFolderState()
+        {
+            try
+            {
+                return string.Join("|", new DirectoryInfo(WinXPath).GetFileSystemInfos("*", SearchOption.AllDirectories)
+                    .Select(info => $"{info.FullName}*{info.LastWriteTimeUtc.Ticks}*{(int)info.Attributes}").ToArray());
+            }
+            catch { return null; }
+        }
 
         public void LoadItems()
         {

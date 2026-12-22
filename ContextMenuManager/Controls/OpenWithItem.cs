@@ -4,6 +4,7 @@ using ContextMenuManager.Controls.Interfaces;
 using ContextMenuManager.Methods;
 using Microsoft.Win32;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -30,14 +31,37 @@ namespace ContextMenuManager.Controls
                 regPath = value;
                 this.ItemFilePath = ObjectPath.ExtractFilePath(ItemCommand);
                 this.Text = this.ItemText;
-                this.Image = this.ItemIcon.ToBitmap();
+                this.Image = GetFileImage(ItemFilePath);
             }
         }
         public string ValueName => null;
         private string ShellPath => RegistryEx.GetParentPath(RegPath);
         private string AppPath => RegistryEx.GetParentPath(RegistryEx.GetParentPath(ShellPath));
         private bool NameEquals => RegistryEx.GetKeyName(AppPath).Equals(Path.GetFileName(ItemFilePath), StringComparison.OrdinalIgnoreCase);
-        private Icon ItemIcon => Icon.ExtractAssociatedIcon(ItemFilePath);
+
+        private static readonly Dictionary<string, Image> FileImages = new Dictionary<string, Image>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>程序文件的图标，取过的记下来（点刷新时清空）。会在后台线程调用</summary>
+        public static Image GetFileImage(string filePath)
+        {
+            lock(FileImages)
+            {
+                if(FileImages.TryGetValue(filePath, out Image image)) return image;
+            }
+            Image newImage;
+            using(Icon icon = Icon.ExtractAssociatedIcon(filePath)) newImage = icon.ToBitmap();
+            lock(FileImages)
+            {
+                //两个线程同时取了同一个图标时，都用先放进去的那个
+                if(!FileImages.ContainsKey(filePath)) FileImages.Add(filePath, newImage);
+                return FileImages[filePath];
+            }
+        }
+
+        public static void ClearFileImages()
+        {
+            lock(FileImages) FileImages.Clear();
+        }
 
         public string ItemText
         {

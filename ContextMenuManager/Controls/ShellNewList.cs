@@ -33,24 +33,86 @@ namespace ContextMenuManager.Controls
         /// <summary>直接扫描所有扩展名</summary>
         private void LoadUnlockItems()
         {
-            List<string> extensions = new List<string> { "Folder" };//文件夹
-            using(RegistryKey root = Registry.ClassesRoot)
+            List<string> paths;
+            lock(prefetchLock)
             {
-                extensions.AddRange(Array.FindAll(root.GetSubKeyNames(), keyName => keyName.StartsWith(".")));
-                if(WinOsVersion.Current < WinOsVersion.Win10) extensions.Add("Briefcase");//公文包(Win10没有)
-                this.LoadItems(extensions);
+                paths = prefetchedPaths;
+                prefetchedPaths = null;//只用一次，之后重新加载时要重新扫描
             }
+            this.LoadItems(paths ?? FindItemPaths(GetAllExtensions()));
+        }
+
+        private static readonly object prefetchLock = new object();
+        private static List<string> prefetchedPaths;
+
+        /// <summary>在后台线程先扫描好，第一次加载这一页时直接用</summary>
+        public static void Prefetch()
+        {
+            if(ShellNewLockItem.IsLocked) return;
+            List<string> paths = FindItemPaths(GetAllExtensions());
+            lock(prefetchLock) prefetchedPaths = paths;
+        }
+
+        /// <summary>所有新建菜单项（含已关闭的）的注册表路径</summary>
+        public static List<string> GetAllItemPaths() => FindItemPaths(GetAllExtensions());
+
+        /// <summary>扩展名对应的文件类型名称，如“Microsoft Word 文档”</summary>
+        public static string GetTypeName(string extension)
+        {
+            string openModePath = $@"{RegistryEx.CLASSES_ROOT}\{Registry.GetValue($@"{RegistryEx.CLASSES_ROOT}\{extension}", "", null)}";
+            string name = ResourceString.GetDirectString(Registry.GetValue(openModePath, "FriendlyTypeName", null)?.ToString());
+            return string.IsNullOrEmpty(name) ? Registry.GetValue(openModePath, "", null)?.ToString() : name;
+        }
+
+        private static List<string> GetAllExtensions()
+        {
+            List<string> extensions = new List<string> { "Folder" };//文件夹
+            //HKCR 是 HKLM 与 HKCU 的合并视图，逐个枚举它的几千个子项很慢，分别枚举两边再合并快得多
+            SortedDictionary<string, bool> names = new SortedDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            foreach(RegistryKey root in new[] { Registry.LocalMachine, Registry.CurrentUser })
+            {
+                using(RegistryKey classesKey = root.OpenSubKey(@"SOFTWARE\Classes"))
+                {
+                    if(classesKey == null) continue;
+                    foreach(string keyName in classesKey.GetSubKeyNames())
+                    {
+                        if(keyName.StartsWith(".") && !names.ContainsKey(keyName)) names.Add(keyName, true);
+                    }
+                }
+            }
+            extensions.AddRange(names.Keys);
+            if(WinOsVersion.Current < WinOsVersion.Win10) extensions.Add("Briefcase");//公文包(Win10没有)
+            return extensions;
         }
 
         /// <summary>根据ShellNewPath的Classes键值扫描</summary>
         private void LoadLockItems()
         {
             string[] extensions = (string[])Registry.GetValue(ShellNewPath, "Classes", null);
-            this.LoadItems(extensions.ToList());
+            this.LoadItems(FindItemPaths(extensions.ToList()));
         }
 
-        private void LoadItems(List<string> extensions)
+        private void LoadItems(List<string> paths)
         {
+            foreach(string path in paths)
+            {
+                ShellNewItem item = new ShellNewItem(this, path);
+                if(item.BeforeSeparator)
+                {
+                    int index2 = this.GetItemIndex(Separator);
+                    this.InsertItem(item, index2);
+                }
+                else
+                {
+                    this.AddItem(item);
+                }
+            }
+        }
+
+        /// <summary>找出这些扩展名里成立的新建菜单项（ShellNew 或 -ShellNew）的注册表路径</summary>
+        private static List<string> FindItemPaths(List<string> extensions)
+        {
+            List<string> paths = new List<string>();
             foreach(string extension in ShellNewItem.UnableSortExtensions)
             {
                 if(extensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
@@ -85,16 +147,7 @@ namespace ContextMenuManager.Controls
                                 {
                                     if(ShellNewItem.EffectValueNames.Any(valueName => snKey?.GetValue(valueName) != null))
                                     {
-                                        ShellNewItem item = new ShellNewItem(this, snKey.Name);
-                                        if(item.BeforeSeparator)
-                                        {
-                                            int index2 = this.GetItemIndex(Separator);
-                                            this.InsertItem(item, index2);
-                                        }
-                                        else
-                                        {
-                                            this.AddItem(item);
-                                        }
+                                        paths.Add(snKey.Name);
                                         break;
                                     }
                                 }
@@ -103,6 +156,7 @@ namespace ContextMenuManager.Controls
                     }
                 }
             }
+            return paths;
         }
 
         public void MoveItem(ShellNewItem shellNewItem, bool isUp)
@@ -177,6 +231,7 @@ namespace ContextMenuManager.Controls
                         if(bytes != null) snKey.SetValue("Data", bytes, RegistryValueKind.Binary);
                         else snKey.SetValue("NullFile", "", RegistryValueKind.String);
 
+                        NewMenus.MarkCreated(snKey.Name);
                         ShellNewItem item = new ShellNewItem(this, snKey.Name);
                         this.AddItem(item);
                         item.Focus();

@@ -3,6 +3,7 @@ using BluePointLilac.Methods;
 using ContextMenuManager.Methods;
 using System;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace ContextMenuManager.Controls
@@ -11,6 +12,17 @@ namespace ContextMenuManager.Controls
     {
         private static readonly string SendToPath = Environment.ExpandEnvironmentVariables(@"%AppData%\Microsoft\Windows\SendTo");
         private static readonly string DefaultSendToPath = Environment.ExpandEnvironmentVariables(@"%SystemDrive%\Users\Default\AppData\Roaming\Microsoft\Windows\SendTo");
+
+        /// <summary>文件夹当前内容的特征，和加载时的不同说明在别处改过，要重新加载</summary>
+        public static string GetFolderState()
+        {
+            try
+            {
+                return string.Join("|", new DirectoryInfo(SendToPath).GetFileSystemInfos("*", SearchOption.TopDirectoryOnly)
+                    .Select(info => $"{info.FullName}*{info.LastWriteTimeUtc.Ticks}*{(int)info.Attributes}").ToArray());
+            }
+            catch { return null; }
+        }
 
         public void LoadItems()
         {

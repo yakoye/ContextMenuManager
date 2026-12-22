@@ -59,6 +59,8 @@ namespace ContextMenuManager.Methods
 
         /// <summary>这次重新关闭的项（名称），主窗口显示后提示用户、自动检查时写日志</summary>
         public static List<string> LastReapplied { get; } = new List<string>();
+        /// <summary>没能关掉的项（名称），多半是受安全软件保护、没有写入权限</summary>
+        public static List<string> LastFailed { get; } = new List<string>();
         /// <summary>重新关闭的项里有需要重启资源管理器才生效的</summary>
         public static bool NeedRestartExplorer { get; private set; }
 
@@ -107,21 +109,89 @@ namespace ContextMenuManager.Methods
             return true;
         }
 
-        private static void ApplyAll()
+        private static void ApplyAll() => Apply(GetRules().ToList(), false);
+
+        /// <summary>检查这些规则（都已在规则列表里），把开着的关掉</summary>
+        private static void Apply(List<Rule> toApply, bool rulesChanged)
         {
             LastReapplied.Clear();
+            LastFailed.Clear();
             List<Rule> list = GetRules();
-            bool rulesChanged = false;
-            foreach(Rule rule in list.ToList())
+            foreach(Rule rule in toApply)
             {
+                string text = string.IsNullOrEmpty(rule.Text) ? rule.Path : rule.Text;
                 try
                 {
-                    if(Reapply(rule, list, ref rulesChanged)) LastReapplied.Add(string.IsNullOrEmpty(rule.Text) ? rule.Path : rule.Text);
+                    bool changed;
+                    try { changed = Reapply(rule, list, ref rulesChanged); }
+                    catch(Exception e) when(e is UnauthorizedAccessException || e is System.Security.SecurityException)
+                    {
+                        //注册表项归 TrustedInstaller 所有时要先取得所有权（在界面上切换开关时也是这样）
+                        if(rule.Path == null) throw;
+                        ShellList.EnsureOwnerShip(rule.Path, rule.Kind == Kinds.MoveKey);
+                        changed = Reapply(rule, list, ref rulesChanged);
+                    }
+                    if(changed) LastReapplied.Add(text);
                 }
-                catch { }
+                catch { LastFailed.Add(text); }
             }
             if(rulesChanged) Save();
         }
+
+        #region 批量关闭、导出、导入
+
+        public static int Count => GetRules().Count;
+
+        /// <summary>关掉这些项并记成规则。结果在 LastReapplied、LastFailed、NeedRestartExplorer</summary>
+        public static void CloseItems(IEnumerable<Rule> newRules)
+        {
+            List<Rule> added = new List<Rule>();
+            List<Rule> list = GetRules();
+            foreach(Rule rule in newRules)
+            {
+                if(added.Any(r => r.Id == rule.Id)) continue;
+                if(rule.Kind == Kinds.MoveKey && rule.Guid != Guid.Empty)
+                    rule.KeepNames = GetSameGuidNames(RegistryEx.GetParentPath(rule.Path), rule.Guid, RegistryEx.GetKeyName(rule.Path));
+                list.RemoveAll(r => r.Id == rule.Id);
+                list.Add(rule);
+                added.Add(rule);
+            }
+            Apply(added, true);
+        }
+
+        public static void Export(string path) => Save(GetRules(), path);
+
+        /// <summary>读导出的文件。不是关闭记录、或里面没有能用的记录时抛 FormatException</summary>
+        public static List<Rule> ReadExported(string path)
+        {
+            List<Rule> list;
+            try { list = Load(path); }
+            catch(XmlException e) { throw new FormatException(e.Message, e); }
+            if(list.Count == 0) throw new FormatException();
+            return list;
+        }
+
+        /// <summary>这台电脑还没有的记录</summary>
+        public static List<Rule> GetMissing(List<Rule> imported)
+        {
+            HashSet<string> ids = new HashSet<string>(GetRules().Select(rule => rule.Id));
+            return imported.Where(rule => !ids.Contains(rule.Id)).ToList();
+        }
+
+        /// <summary>把别的电脑导出的记录并进来，并马上关掉对应的项。返回这台电脑上没有对应菜单的条数（先记着，以后装了会自动关）</summary>
+        public static int Import(List<Rule> newRules)
+        {
+            int notFound = newRules.Count(rule =>
+            {
+                if(rule.Kind == Kinds.BlockedGuid) return false;
+                return !KeyExists(rule.Path) && (rule.DisabledPath == null || !KeyExists(rule.DisabledPath));
+            });
+            GetRules().AddRange(newRules);
+            Apply(newRules, true);
+            return notFound;
+        }
+
+        #endregion
 
         /// <summary>用户在界面上切换开关之后调用：关了就记下，开了就删掉</summary>
         public static void OnItemVisibleChanged(IChkVisibleItem item)
@@ -394,7 +464,7 @@ namespace ContextMenuManager.Methods
         }
 
         /// <summary>ShellEx 处理程序的 CLSID：键的默认值，默认值不是 CLSID 时键名本身就是</summary>
-        private static Guid GetHandlerGuid(RegistryKey parentKey, string name)
+        public static Guid GetHandlerGuid(RegistryKey parentKey, string name)
         {
             using(RegistryKey key = parentKey.OpenSubKey(name))
             {
@@ -413,18 +483,31 @@ namespace ContextMenuManager.Methods
             ShellList.MENUPATH_FILE, ShellList.MENUPATH_FOLDER, ShellList.MENUPATH_DIRECTORY, ShellList.MENUPATH_BACKGROUND,
             ShellList.MENUPATH_DESKTOP, ShellList.MENUPATH_DRIVE, ShellList.MENUPATH_ALLOBJECTS, ShellList.MENUPATH_COMPUTER,
             ShellList.MENUPATH_RECYCLEBIN, ShellList.MENUPATH_LIBRARY, ShellList.MENUPATH_LIBRARY_BACKGROUND,
-            ShellList.MENUPATH_LIBRARY_USER, @"HKEY_CLASSES_ROOT\lnkfile", @"HKEY_CLASSES_ROOT\exefile"
+            ShellList.MENUPATH_LIBRARY_USER, LnkFilePath, ExeFilePath
         };
+        public const string LnkFilePath = @"HKEY_CLASSES_ROOT\lnkfile";
+        public const string ExeFilePath = @"HKEY_CLASSES_ROOT\exefile";
 
-        private static List<Rule> ImportCurrentlyDisabled()
+        /// <summary>所有会检查的场景：主页各页、快捷方式、可执行文件，以及 SystemFileAssociations 下的各扩展名、类型</summary>
+        public static List<string> GetAllScenePaths()
         {
-            List<Rule> list = new List<Rule>();
             List<string> scenes = ScenePaths.ToList();
             using(RegistryKey sfaKey = RegistryEx.GetRegistryKey(ShellList.SYSFILEASSPATH))
             {
                 if(sfaKey != null) scenes.AddRange(sfaKey.GetSubKeyNames().Select(name => $@"{ShellList.SYSFILEASSPATH}\{name}"));
             }
-            foreach(string scene in scenes)
+            return scenes;
+        }
+
+        /// <summary>带 LegacyDisable / ProgrammaticAccessOnly / HideBasedOnVelocityId，不会显示</summary>
+        public static bool IsVerbDisabled(RegistryKey verbKey)
+            => verbKey.GetValue("LegacyDisable") != null || verbKey.GetValue("ProgrammaticAccessOnly") != null
+                || (verbKey.GetValue("HideBasedOnVelocityId") is int id && id == 0x639bc8);
+
+        private static List<Rule> ImportCurrentlyDisabled()
+        {
+            List<Rule> list = new List<Rule>();
+            foreach(string scene in GetAllScenePaths())
             {
                 //shellex：-ContextMenuHandlers / -DragDropHandlers 里的都是关掉的
                 foreach(string[] parts in new[] { ShellExItem.CmhParts, ShellExItem.DdhParts })
@@ -457,9 +540,7 @@ namespace ContextMenuManager.Methods
                         using(RegistryKey verbKey = shellKey.OpenSubKey(name))
                         {
                             if(verbKey == null) continue;
-                            bool disabled = verbKey.GetValue("LegacyDisable") != null || verbKey.GetValue("ProgrammaticAccessOnly") != null
-                                || Convert.ToInt32(verbKey.GetValue("HideBasedOnVelocityId", 0)) == 0x639bc8;
-                            if(!disabled) continue;
+                            if(!IsVerbDisabled(verbKey)) continue;
                             //Windows 自带的项（explore、find、cmd 等）默认就带这些值，不是用户关的，不记
                             if(!IsThirdPartyCommand(verbKey.OpenSubKey("command")?.GetValue("")?.ToString())) continue;
                             string text = verbKey.GetValue("MUIVerb")?.ToString() ?? verbKey.GetValue("")?.ToString();
@@ -512,6 +593,12 @@ namespace ContextMenuManager.Methods
             string path;
             try { path = ObjectPath.ExtractFilePath(Environment.ExpandEnvironmentVariables(command))?.Trim(); }
             catch { return false; }
+            return IsThirdPartyFile(path);
+        }
+
+        /// <summary>文件不在 Windows 目录（及 Program Files 下的 Windows 组件目录）里</summary>
+        public static bool IsThirdPartyFile(string path)
+        {
             if(string.IsNullOrEmpty(path)) return false;
             if(!System.IO.Path.IsPathRooted(path)) return false;
             string windir = Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd('\\') + "\\";
@@ -618,12 +705,18 @@ namespace ContextMenuManager.Methods
 
         private static void Save()
         {
+            Save(rules, RulesPath);
+            rulesTime = File.GetLastWriteTimeUtc(RulesPath);
+        }
+
+        private static void Save(List<Rule> list, string path)
+        {
             XmlDocument doc = new XmlDocument();
             doc.AppendChild(doc.CreateXmlDeclaration("1.0", "utf-8", null));
             doc.AppendChild(doc.CreateComment(" 关掉的右键菜单项。程序启动时会检查，被其他软件重新打开的会自动再关掉。在界面上重新打开某项，对应规则会自动删除。 "));
             XmlElement root = doc.CreateElement("DisabledRules");
             doc.AppendChild(root);
-            foreach(Rule rule in rules)
+            foreach(Rule rule in list)
             {
                 XmlElement xe = doc.CreateElement("Rule");
                 xe.SetAttribute("Kind", rule.Kind.ToString());
@@ -635,16 +728,20 @@ namespace ContextMenuManager.Methods
                 if(rule.KeepNames != null) xe.SetAttribute("KeepNames", string.Join("\\", rule.KeepNames.ToArray()));
                 root.AppendChild(xe);
             }
-            Directory.CreateDirectory(AppConfig.AppDataDir);
-            //先写临时文件再替换，写到一半断电也不会弄坏原来的规则
-            string tempPath = RulesPath + ".tmp";
+            SaveXml(doc, path);
+        }
+
+        /// <summary>先写临时文件再替换，写到一半断电也不会弄坏原来的文件</summary>
+        public static void SaveXml(XmlDocument doc, string path)
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
+            string tempPath = path + ".tmp";
             using(XmlTextWriter writer = new XmlTextWriter(tempPath, new UTF8Encoding(false)) { Formatting = Formatting.Indented })
             {
                 doc.Save(writer);
             }
-            if(File.Exists(RulesPath)) File.Replace(tempPath, RulesPath, null);
-            else File.Move(tempPath, RulesPath);
-            rulesTime = File.GetLastWriteTimeUtc(RulesPath);
+            if(File.Exists(path)) File.Replace(tempPath, path, null);
+            else File.Move(tempPath, path);
         }
 
         private static string NullIfEmpty(string s) => string.IsNullOrEmpty(s) ? null : s;

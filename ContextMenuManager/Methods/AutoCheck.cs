@@ -7,6 +7,7 @@ using System.Linq;
 using System.Security;
 using System.Security.Principal;
 using System.Text;
+using System.Windows.Forms;
 
 namespace ContextMenuManager.Methods
 {
@@ -40,12 +41,46 @@ namespace ContextMenuManager.Methods
                     if(DisableRules.NeedRestartExplorer) text += AppString.Message.AutoCheckNeedRestart;
                     WriteLog(text);
                 }
+                NotifyNewMenus();
                 return 0;
             }
             catch(Exception e)
             {
                 WriteLog(e.GetType().Name + ": " + e.Message);
                 return 1;
+            }
+        }
+
+        /// <summary>有软件新加了右键菜单时弹一次系统通知，在程序里处理之前不重复弹。只通知，不替用户关</summary>
+        private static void NotifyNewMenus()
+        {
+            List<NewMenus.Item> items = NewMenus.FindNew(true);
+            if(items.Count == 0) return;
+            NewMenus.Resolve(items);
+            NewMenus.MarkNotified(items);
+            string[] names = items.Select(item => item.Text).Distinct().ToArray();
+            WriteLog(AppString.Message.AutoCheckNewMenus.Replace("%s", string.Join("; ", names)));
+            //通知正文最多 255 个字
+            string text = string.Join("\n", names.Take(3).Select(name => name.Length > 40 ? name.Substring(0, 40) : name).ToArray());
+            if(names.Length > 3) text += "\n…";
+            ShowBalloon(AppString.Message.NewMenusFound.Replace("%n", names.Length.ToString()), $"{text}\n{AppString.Message.NewMenusOpenApp}");
+        }
+
+        private static void ShowBalloon(string title, string text)
+        {
+            using(NotifyIcon icon = new NotifyIcon())
+            using(Timer timer = new Timer { Interval = 15000 })
+            {
+                icon.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                icon.Text = AppString.General.AppName;
+                icon.Visible = true;
+                icon.BalloonTipClosed += (sender, e) => Application.ExitThread();
+                icon.BalloonTipClicked += (sender, e) => Application.ExitThread();
+                timer.Tick += (sender, e) => Application.ExitThread();
+                timer.Start();
+                icon.ShowBalloonTip(10000, title, text, ToolTipIcon.Info);
+                Application.Run();
+                icon.Visible = false;
             }
         }
 

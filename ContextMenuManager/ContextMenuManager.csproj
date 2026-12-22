@@ -391,6 +391,10 @@
     <Compile Include="Methods\PackagedMenus.cs" />
     <Compile Include="Methods\DisableRules.cs" />
     <Compile Include="Methods\AutoCheck.cs" />
+    <Compile Include="Methods\NewMenus.cs" />
+    <Compile Include="Controls\NewMenusForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Controls\PackagedMenuItem.cs">
       <SubType>Component</SubType>
     </Compile>

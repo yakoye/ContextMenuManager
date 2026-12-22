@@ -23,8 +23,9 @@ namespace ContextMenuManager.Controls
                 this.InsertItem(new ExtensionSelectItem(this), 0);
                 return;
             }
-            this.LoadOpenWithItems();
-            this.SortItemByText();
+            List<MyListItem> items = GetCommandPaths().Select(path => (MyListItem)new OpenWithItem(path)).ToList();
+            items.Sort(new TextComparer());
+            this.AddItems(items);
             this.AddNewItem();
             VisibleRegRuleItem storeItem = new VisibleRegRuleItem(VisibleRegRuleItem.UseStoreOpenWith)
             {
@@ -68,8 +69,20 @@ namespace ContextMenuManager.Controls
             }
         }
 
-        private void LoadOpenWithItems()
+        /// <summary>在后台线程先把各程序的图标取好（第一次取要读程序文件，最慢），加载这一页时直接用</summary>
+        public static void Prefetch()
         {
+            foreach(string path in GetCommandPaths())
+            {
+                try { OpenWithItem.GetFileImage(ObjectPath.ExtractFilePath(Registry.GetValue(path, "", null)?.ToString())); }
+                catch { }
+            }
+        }
+
+        /// <summary>HKCR\Applications 下各程序的打开命令所在注册表路径</summary>
+        private static List<string> GetCommandPaths()
+        {
+            List<string> paths = new List<string>();
             using(RegistryKey root = Registry.ClassesRoot)
             using(RegistryKey appKey = root.OpenSubKey("Applications"))
             {
@@ -94,11 +107,12 @@ namespace ContextMenuManager.Controls
                         {
                             string command = commandKey?.GetValue("")?.ToString();
                             if(ObjectPath.ExtractFilePath(command) != null)
-                                this.AddItem(new OpenWithItem(commandKey.Name));
+                                paths.Add(commandKey.Name);
                         }
                     }
                 }
             }
+            return paths;
         }
 
         private void AddNewItem()

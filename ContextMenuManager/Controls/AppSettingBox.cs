@@ -19,6 +19,8 @@ namespace ContextMenuManager.Controls
             mliBackup.AddCtrs(new Control[] { chkBackup, btnBackupDir });
             mliUpdate.AddCtrs(new Control[] { cmbUpdate, btnUpdate });
             mliAutoCheck.AddCtrs(new Control[] { chkAutoCheck, btnAutoCheckLog });
+            mliNewMenus.AddCtr(chkNewMenus);
+            mliRules.AddCtrs(new Control[] { btnImportRules, btnExportRules });
             mliTopMost.AddCtr(chkTopMost);
             mliProtect.AddCtr(chkProtect);
             mliEngine.AddCtr(cmbEngine);
@@ -31,6 +33,9 @@ namespace ContextMenuManager.Controls
 
             ToolTipBox.SetToolTip(chkAutoCheck, AppString.Tip.AutoCheck);
             ToolTipBox.SetToolTip(btnAutoCheckLog, AppString.Tip.AutoCheckLog);
+            ToolTipBox.SetToolTip(chkNewMenus, AppString.Tip.NewMenus);
+            ToolTipBox.SetToolTip(btnExportRules, AppString.Tip.ExportRules);
+            ToolTipBox.SetToolTip(btnImportRules, AppString.Tip.ImportRules);
             ToolTipBox.SetToolTip(btnUpdate, AppString.Tip.ImmediatelyCheck);
             ToolTipBox.SetToolTip(cmbConfigDir, AppString.Tip.ConfigPath);
             ToolTipBox.SetToolTip(btnConfigDir, AppString.Menu.FileLocation);
@@ -66,6 +71,9 @@ namespace ContextMenuManager.Controls
             chkHideDisabledItems.CheckChanged += () => AppConfig.HideDisabledItems = chkHideDisabledItems.Checked;
             chkHideSysStoreItems.CheckChanged += () => AppConfig.HideSysStoreItems = chkHideSysStoreItems.Checked;
             chkAutoCheck.CheckChanged += () => ChangeAutoCheck();
+            chkNewMenus.CheckChanged += () => NewMenus.IsNotifyEnabled = chkNewMenus.Checked;
+            btnExportRules.Click += (sender, e) => ExportRules();
+            btnImportRules.Click += (sender, e) => ImportRules();
             btnAutoCheckLog.MouseDown += (sender, e) => OpenAutoCheckLog();
             chkShowFilePath.CheckChanged += () => AppConfig.ShowFilePath = chkShowFilePath.Checked;
             cmbUpdate.SelectionChangeCommitted += (sender, e) => ChangeUpdateFrequency();
@@ -89,6 +97,19 @@ namespace ContextMenuManager.Controls
         };
         readonly MyCheckBox chkAutoCheck = new MyCheckBox();
         readonly PictureButton btnAutoCheckLog = new PictureButton(AppImage.Open);
+
+        readonly MyListItem mliNewMenus = new MyListItem
+        {
+            Text = AppString.Other.NewMenus
+        };
+        readonly MyCheckBox chkNewMenus = new MyCheckBox();
+
+        readonly MyListItem mliRules = new MyListItem
+        {
+            Text = AppString.Other.DisabledRules
+        };
+        readonly Button btnExportRules = new Button { Text = AppString.Other.Export, AutoSize = true, Cursor = Cursors.Hand };
+        readonly Button btnImportRules = new Button { Text = AppString.Other.Import, AutoSize = true, Cursor = Cursors.Hand };
 
         readonly MyListItem mliBackup = new MyListItem
         {
@@ -167,11 +188,12 @@ namespace ContextMenuManager.Controls
 
         public void LoadItems()
         {
-            this.AddItems(new[] { mliConfigDir, mliAutoCheck, mliUpdate, mliEngine, mliBackup, mliTopMost, mliProtect, mliShowFilePath,
+            this.AddItems(new[] { mliConfigDir, mliAutoCheck, mliNewMenus, mliRules, mliUpdate, mliEngine, mliBackup, mliTopMost, mliProtect, mliShowFilePath,
                 mliHideDisabledItems, mliHideSysStoreItems, mliOpenMoreRegedit, mliOpenMoreExplorer, mliWinXSortable });
             foreach(MyListItem item in this.Controls) item.HasImage = false;
             cmbConfigDir.SelectedIndex = AppConfig.SaveToAppDir ? 1 : 0;
             chkAutoCheck.SetCheckedSilently(AutoCheck.IsEnabled);
+            chkNewMenus.SetCheckedSilently(NewMenus.IsNotifyEnabled);
             cmbUpdate.SelectedIndex = GetUpdateSelectIndex();
             cmbEngine.SelectedIndex = GetEngineSelectIndex();
             chkBackup.Checked = AppConfig.AutoBackup;
@@ -199,6 +221,64 @@ namespace ContextMenuManager.Controls
             }
             chkAutoCheck.SetCheckedSilently(AutoCheck.IsEnabled);
             this.Cursor = Cursors.Default;
+        }
+
+        private void ExportRules()
+        {
+            if(DisableRules.Count == 0)
+            {
+                AppMessageBox.Show(AppString.Message.ExportNoRules, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            using(SaveFileDialog dlg = new SaveFileDialog())
+            {
+                dlg.Filter = "XML|*.xml";
+                dlg.FileName = $"{AppString.Other.RulesFileName}-{System.Environment.MachineName}-{System.DateTime.Now:yyyyMMdd}.xml";
+                if(dlg.ShowDialog(this.FindForm()) != DialogResult.OK) return;
+                try
+                {
+                    DisableRules.Export(dlg.FileName);
+                    AppMessageBox.Show(AppString.Message.ExportSucceeded.Replace("%n", DisableRules.Count.ToString()) + "\r\n" + dlg.FileName,
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch(System.Exception e) { AppMessageBox.Show(e.Message); }
+            }
+        }
+
+        private void ImportRules()
+        {
+            string filePath;
+            using(OpenFileDialog dlg = new OpenFileDialog { Filter = "XML|*.xml" })
+            {
+                if(dlg.ShowDialog(this.FindForm()) != DialogResult.OK) return;
+                filePath = dlg.FileName;
+            }
+            try
+            {
+                var imported = DisableRules.ReadExported(filePath);
+                var newRules = DisableRules.GetMissing(imported);
+                if(newRules.Count == 0)
+                {
+                    AppMessageBox.Show(AppString.Message.ImportNothingNew.Replace("%n", imported.Count.ToString()), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                string names = string.Join("\n", newRules.Select(rule => rule.Text ?? rule.Path).Distinct().Take(15).Select(text => "  · " + text).ToArray());
+                if(newRules.Select(rule => rule.Text ?? rule.Path).Distinct().Count() > 15) names += "\n  …";
+                if(AppMessageBox.Show(AppString.Message.ImportConfirm.Replace("%n", newRules.Count.ToString()).Replace("%s", names),
+                    MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+                this.Cursor = Cursors.WaitCursor;
+                int notFound = DisableRules.Import(newRules);
+                this.Cursor = Cursors.Default;
+                if(DisableRules.NeedRestartExplorer) ExplorerRestarter.Show();
+                string result = AppString.Message.ImportSucceeded.Replace("%n", newRules.Count.ToString())
+                    .Replace("%c", DisableRules.LastReapplied.Count.ToString()).Replace("%m", notFound.ToString());
+                if(DisableRules.LastFailed.Count > 0) result += "\n\n" + AppString.Message.CloseFailed
+                    .Replace("%s", string.Join("\n", DisableRules.LastFailed.Distinct().Select(text => "  · " + text).ToArray()));
+                AppMessageBox.Show(result, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch(System.FormatException) { AppMessageBox.Show(AppString.Message.ImportInvalidFile); }
+            catch(System.Exception e) { AppMessageBox.Show(e.Message); }
+            finally { this.Cursor = Cursors.Default; }
         }
 
         private static void OpenAutoCheckLog()

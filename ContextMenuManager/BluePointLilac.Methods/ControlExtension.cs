@@ -38,6 +38,18 @@ namespace BluePointLilac.Methods
         /// <param name="enabled">启用为true，禁用为false</param>
         public static void SetEnabled(this Control ctr, bool enabled)
         {
+            //访问 ctr.Handle 会让控件和它的父控件立刻创建窗口，之后每次改位置、文字都要真的操作窗口，
+            //列表项一多就很慢：还没创建窗口的，等创建时再改
+            if(!ctr.IsHandleCreated)
+            {
+                void SetOnCreated(object sender, EventArgs e)
+                {
+                    ctr.HandleCreated -= SetOnCreated;
+                    ctr.SetEnabled(enabled);
+                }
+                ctr.HandleCreated += SetOnCreated;
+                return;
+            }
             const int GWL_STYLE = -16;
             const int WS_DISABLED = 0x8000000;
             int value = GetWindowLong(ctr.Handle, GWL_STYLE);

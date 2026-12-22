@@ -214,6 +214,13 @@ namespace ContextMenuManager.Methods
             public static string DefaultText { get; set; }
             public static string OldTranslation { get; set; }
             public static string NewTranslation { get; set; }
+            public static string NewMenusTitle { get; set; }
+            public static string NewMenusInfo { get; set; }
+            public static string NewMenusName { get; set; }
+            public static string NewMenusPlace { get; set; }
+            public static string NewMenusProgram { get; set; }
+            public static string NewMenusClose { get; set; }
+            public static string NewMenusKeep { get; set; }
             public static string DonateInfo { get; set; }
         }
 
@@ -263,6 +270,16 @@ namespace ContextMenuManager.Methods
             public static string AutoCheckNothing { get; set; }
             public static string AutoCheckClosed { get; set; }
             public static string AutoCheckNeedRestart { get; set; }
+            public static string AutoCheckNewMenus { get; set; }
+            public static string NewMenusFound { get; set; }
+            public static string NewMenusOpenApp { get; set; }
+            public static string CloseFailed { get; set; }
+            public static string ExportNoRules { get; set; }
+            public static string ExportSucceeded { get; set; }
+            public static string ImportNothingNew { get; set; }
+            public static string ImportConfirm { get; set; }
+            public static string ImportSucceeded { get; set; }
+            public static string ImportInvalidFile { get; set; }
         }
 
         /// <summary>提示文本</summary>
@@ -287,6 +304,9 @@ namespace ContextMenuManager.Methods
             public static string ImmediatelyCheck { get; set; }
             public static string AutoCheck { get; set; }
             public static string AutoCheckLog { get; set; }
+            public static string NewMenus { get; set; }
+            public static string ExportRules { get; set; }
+            public static string ImportRules { get; set; }
         }
 
         /// <summary>其他文本</summary>
@@ -347,6 +367,11 @@ namespace ContextMenuManager.Methods
             public static string SetDefaultDropEffect { get; set; }
             public static string TopMost { get; set; }
             public static string OpenWithCannotHide { get; set; }
+            public static string NewMenus { get; set; }
+            public static string DisabledRules { get; set; }
+            public static string Export { get; set; }
+            public static string Import { get; set; }
+            public static string RulesFileName { get; set; }
             public static string AutoCheck { get; set; }
         }
     }
