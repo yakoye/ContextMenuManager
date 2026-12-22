@@ -49,6 +49,13 @@ namespace BluePointLilac.Controls
             }
         }
 
+        /// <summary>只更新显示的状态，不触发事件（状态已经在别处改过了）</summary>
+        public void SetCheckedSilently(bool value)
+        {
+            _Checked = value;
+            this.Image = SwitchImage(value);
+        }
+
         public Func<bool> PreCheckChanging;
         public Func<bool> PreCheckChanged;
         public Action CheckChanging;

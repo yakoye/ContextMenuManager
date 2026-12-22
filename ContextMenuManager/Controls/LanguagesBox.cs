@@ -203,7 +203,7 @@ namespace ContextMenuManager.Controls
         {
             using(UAWebClient client = new UAWebClient())
             {
-                string apiUrl = AppConfig.RequestUseGithub ? AppConfig.GithubLangsApi : AppConfig.GiteeLangsApi;
+                string apiUrl = AppConfig.GithubLangsApi;
                 XmlDocument doc = client.GetWebJsonToXml(apiUrl);
                 if(doc == null)
                 {
@@ -233,7 +233,7 @@ namespace ContextMenuManager.Controls
                     {
                         string fileName = $"{dlg.Selected}.ini";
                         string filePath = $@"{AppConfig.LangsDir}\{fileName}";
-                        string dirUrl = AppConfig.RequestUseGithub ? AppConfig.GithubLangsRawDir : AppConfig.GiteeLangsRawDir;
+                        string dirUrl = AppConfig.GithubLangsRawDir;
                         string fileUrl = $"{dirUrl}/{fileName}";
                         bool flag = client.WebStringToFile(filePath, fileUrl);
                         if(!flag)

@@ -1,6 +1,7 @@
 ﻿using BluePointLilac.Controls;
 using BluePointLilac.Methods;
 using ContextMenuManager.Controls;
+using ContextMenuManager.Controls.Interfaces;
 using ContextMenuManager.Methods;
 using System;
 using System.Collections.Generic;
@@ -28,6 +29,7 @@ namespace ContextMenuManager
             this.Shown += (sender, e) => FirstRunDownloadLanguage();
             this.Shown += (sender, e) => preloadTimer.Start();
             this.Shown += (sender, e) => ShowReappliedRules();
+            VisibleCheckBox.ItemVisibleChanged += SyncBlockedItems;
             preloadTimer.Tick += (sender, e) => PreloadNextScene();
             this.FormClosing += (sender, e) => CloseMainForm();
             HoveredToShowItemPath();
@@ -363,7 +365,24 @@ namespace ContextMenuManager
                     winXList.LoadItems(); winXList.Visible = true; break;
                 default:
                     ShellList list = EnsureSceneLoaded(GeneralShellScenes[SideBar.SelectedIndex]);
+                    list.TakePendingOwnerShips();
                     list.Visible = true; break;
+            }
+        }
+
+        /// <summary>同一个新式菜单会同时出现在几页（如“背景”和“桌面”），在一页切换后，其他已加载的页跟着更新</summary>
+        private void SyncBlockedItems(IChkVisibleItem changedItem)
+        {
+            if(!(changedItem is PackagedMenuItem || changedItem is UwpModeItem)) return;
+            foreach(ShellList list in loadedSceneLists)
+            {
+                foreach(MyListItem listItem in list.Controls.OfType<MyListItem>().ToList())
+                {
+                    if(listItem == changedItem || !(listItem is PackagedMenuItem || listItem is UwpModeItem)) continue;
+                    IChkVisibleItem item = (IChkVisibleItem)listItem;
+                    bool visible = item.ItemVisible;
+                    if(item.ChkVisible.Checked != visible) item.ChkVisible.SetCheckedSilently(visible);
+                }
             }
         }
 
@@ -417,7 +436,10 @@ namespace ContextMenuManager
             foreach(ShellList.Scenes scene in GeneralShellScenes)
             {
                 if(loadedSceneLists.Contains(sceneLists[scene])) continue;
-                EnsureSceneLoaded(scene);
+                ShellList list = sceneLists[scene];
+                list.IsPreloading = true;
+                try { EnsureSceneLoaded(scene); }
+                finally { list.IsPreloading = false; }
                 return;
             }
             preloadTimer.Stop();

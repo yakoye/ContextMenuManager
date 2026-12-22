@@ -1,5 +1,6 @@
 ﻿using BluePointLilac.Controls;
 using BluePointLilac.Methods;
+using ContextMenuManager.Controls.Interfaces;
 using ContextMenuManager.Methods;
 using Microsoft.Win32;
 using System;
@@ -301,10 +302,39 @@ namespace ContextMenuManager.Controls
             });
         }
 
+        /// <summary>空闲预加载时为 true：只读取列表，不改任何注册表项的所有者</summary>
+        public bool IsPreloading { get; set; }
+        /// <summary>预加载时没取所有权的路径，用户真正打开这一页时再取</summary>
+        private readonly List<KeyValuePair<string, bool>> pendingOwnerShips = new List<KeyValuePair<string, bool>>();
+
+        private void TakeOwnerShip(string regPath, bool includeSubKeys)
+        {
+            if(IsPreloading) pendingOwnerShips.Add(new KeyValuePair<string, bool>(regPath, includeSubKeys));
+            else TakeOwnerShipInBackground(regPath, includeSubKeys);
+        }
+
+        public void TakePendingOwnerShips()
+        {
+            foreach(var pair in pendingOwnerShips) TakeOwnerShipInBackground(pair.Key, pair.Value);
+            pendingOwnerShips.Clear();
+        }
+
+        /// <summary>切换开关前，同步确保对这一项有写入权限（已有权限时只是试着打开一下，很快）</summary>
+        public static void EnsureOwnerShip(IChkVisibleItem item)
+        {
+            string regPath = (item as ShellItem)?.RegPath ?? (item as ShellExItem)?.RegPath;
+            if(regPath == null) return;
+            //ShellEx 项的开关是在 ShellEx\ContextMenuHandlers 和 ShellEx\-ContextMenuHandlers 之间挪动，上两级也要能写
+            string parentPath = RegistryEx.GetParentPath(regPath);
+            if(item is ShellExItem) RegTrustedInstaller.TakeRegKeyOwnerShip(RegistryEx.GetParentPath(parentPath));
+            RegTrustedInstaller.TakeRegKeyOwnerShip(parentPath);
+            RegTrustedInstaller.TakeRegTreeOwnerShip(regPath);
+        }
+
         private void LoadItems(string scenePath)
         {
             if(scenePath == null) return;
-            TakeOwnerShipInBackground(scenePath, false);
+            TakeOwnerShip(scenePath, false);
             this.LoadShellItems(GetShellPath(scenePath));
             this.LoadShellExItems(GetShellExPath(scenePath));
         }
@@ -314,7 +344,7 @@ namespace ContextMenuManager.Controls
             using(RegistryKey shellKey = RegistryEx.GetRegistryKey(shellPath))
             {
                 if(shellKey == null) return;
-                TakeOwnerShipInBackground(shellKey.Name, true);
+                TakeOwnerShip(shellKey.Name, true);
                 foreach(string keyName in shellKey.GetSubKeyNames())
                 {
                     this.AddItem(new ShellItem($@"{shellPath}\{keyName}"));
@@ -329,7 +359,7 @@ namespace ContextMenuManager.Controls
             {
                 if(shellExKey == null) return;
                 bool isDragDrop = Scene == Scenes.DragDrop;
-                TakeOwnerShipInBackground(shellExKey.Name, true);
+                TakeOwnerShip(shellExKey.Name, true);
                 Dictionary<string, Guid> dic = ShellExItem.GetPathAndGuids(shellExPath, isDragDrop);
                 FoldGroupItem groupItem = null;
                 if(isDragDrop)

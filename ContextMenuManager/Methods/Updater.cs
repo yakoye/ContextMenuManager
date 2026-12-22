@@ -2,8 +2,8 @@
 using BluePointLilac.Methods;
 using System;
 using System.IO;
+using System.Net;
 using System.Windows.Forms;
-using System.Xml;
 
 namespace ContextMenuManager.Methods
 {
@@ -20,77 +20,46 @@ namespace ContextMenuManager.Methods
             if(time <= DateTime.Today) new Action<bool>(Update).BeginInvoke(false, null, null);
         }
 
-        /// <summary>更新程序以及程序字典</summary>
+        /// <summary>
+        /// 更新字典和语言文件。不更新程序本身：自己的仓库没有发布 Release，
+        /// 原作者仓库的 Release 会把这个版本的功能覆盖掉
+        /// </summary>
         /// <param name="isManual">是否为手动点击更新</param>
         public static void Update(bool isManual)
         {
             AppConfig.LastCheckUpdateTime = DateTime.Today;
-            UpdateText(isManual);
-            UpdateApp(isManual);
+            switch(CheckRepo())
+            {
+                case RepoStates.Usable:
+                    UpdateText(isManual); break;
+                case RepoStates.LocalIsNewer:
+                    if(isManual) AppMessageBox.Show(AppString.Message.DicIsLatest, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    break;
+                case RepoStates.Unreachable:
+                    if(isManual) AppMessageBox.Show(AppString.Message.WebDataReadFailed);
+                    break;
+            }
         }
 
-        /// <summary>更新程序</summary>
-        /// <param name="isManual">是否为手动点击更新</param>
-        private static void UpdateApp(bool isManual)
+        private enum RepoStates { Usable, LocalIsNewer, Unreachable }
+
+        /// <summary>
+        /// 仓库里有没有这个程序编译时的提交：没有说明这个版本还没推送，仓库里的文件比程序自带的旧，不能拿来覆盖
+        /// </summary>
+        private static RepoStates CheckRepo()
         {
+            if(!System.Text.RegularExpressions.Regex.IsMatch(BuildInfo.Commit, "^[0-9a-f]{40}$")) return RepoStates.LocalIsNewer;
             using(UAWebClient client = new UAWebClient())
             {
-                string url = AppConfig.RequestUseGithub ? AppConfig.GithubLatestApi : AppConfig.GiteeLatestApi;
-                XmlDocument doc = client.GetWebJsonToXml(url);
-                if(doc == null)
+                try
                 {
-                    if(isManual)
-                    {
-                        if(AppMessageBox.Show(AppString.Message.WebDataReadFailed + "\r\n"
-                            + AppString.Message.OpenWebUrl, MessageBoxButtons.OKCancel) != DialogResult.OK) return;
-                        url = AppConfig.RequestUseGithub ? AppConfig.GithubLatest : AppConfig.GiteeReleases;
-                        ExternalProgram.OpenWebUrl(url);
-                    }
-                    return;
+                    client.DownloadString($"{AppConfig.GithubCommitApi}/{BuildInfo.Commit}");
+                    return RepoStates.Usable;
                 }
-                XmlNode root = doc.FirstChild;
-                XmlNode tagNameXN = root.SelectSingleNode("tag_name");
-                Version webVer = new Version(tagNameXN.InnerText);
-                Version appVer = new Version(Application.ProductVersion);
-#if DEBUG
-            appVer = new Version(0, 0, 0, 0);//测试用
-#endif
-                if(appVer >= webVer)
+                catch(WebException e)
                 {
-                    if(isManual) AppMessageBox.Show(AppString.Message.VersionIsLatest,
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                else
-                {
-                    XmlNode bodyXN = root.SelectSingleNode("body");
-                    string info = AppString.Message.UpdateInfo.Replace("%v1", appVer.ToString()).Replace("%v2", webVer.ToString());
-                    info += "\r\n\r\n" + MachinedInfo(bodyXN.InnerText);
-                    if(MessageBox.Show(info, AppString.General.AppName, 
-                        MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-                    {
-                        string netVer = Environment.Version > new Version(4, 0) ? "4.0" : "3.5";
-                        XmlNode assetsXN = root.SelectSingleNode("assets");
-                        foreach(XmlNode itemXN in assetsXN.SelectNodes("item"))
-                        {
-                            XmlNode nameXN = itemXN.SelectSingleNode("name");
-                            if(nameXN != null && nameXN.InnerText.Contains(netVer))
-                            {
-                                XmlNode urlXN = itemXN.SelectSingleNode("browser_download_url");
-                                using(DownloadDialog dlg = new DownloadDialog())
-                                {
-                                    dlg.Url = urlXN?.InnerText;
-                                    dlg.FilePath = $@"{AppConfig.AppDataDir}\{webVer}.exe";
-                                    dlg.Text = AppString.General.AppName;
-                                    if(dlg.ShowDialog() == DialogResult.OK)
-                                    {
-                                        AppMessageBox.Show(AppString.Message.UpdateSucceeded,
-                                            MessageBoxButtons.OK, MessageBoxIcon.Information);
-                                        SingleInstance.Restart(null, dlg.FilePath);
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    int code = e.Response is HttpWebResponse response ? (int)response.StatusCode : 0;
+                    return code == 404 || code == 422 ? RepoStates.LocalIsNewer : RepoStates.Unreachable;
                 }
             }
         }
@@ -121,7 +90,7 @@ namespace ContextMenuManager.Methods
                 if(failed != "") failed = dirName + failed;
             }
 
-            dirUrl = AppConfig.RequestUseGithub ? AppConfig.GithubTexts : AppConfig.GiteeTexts;
+            dirUrl = AppConfig.GithubTexts;
             filePaths = new[]
             {
                 AppConfig.WebGuidInfosDic, AppConfig.WebEnhanceMenusDic,
@@ -129,7 +98,7 @@ namespace ContextMenuManager.Methods
             };
             WriteFiles("Dictionaries", out string succeeded1, out string failed1);
 
-            dirUrl = AppConfig.RequestUseGithub ? AppConfig.GithubLangsRawDir : AppConfig.GiteeLangsRawDir;
+            dirUrl = AppConfig.GithubLangsRawDir;
             filePaths = Directory.GetFiles(AppConfig.LangsDir, "*.ini");
             WriteFiles("Languages", out string succeeded2, out string failed2);
 
@@ -141,27 +110,6 @@ namespace ContextMenuManager.Methods
                 if(succeeded != "") AppMessageBox.Show(AppString.Message.DicUpdateSucceeded + succeeded,
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
-        }
-
-        /// <summary>加工处理更新信息，去掉标题头</summary>
-        private static string MachinedInfo(string info)
-        {
-            string str = string.Empty;
-            string[] lines = info.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
-            for(int m = 0; m < lines.Length; m++)
-            {
-                string line = lines[m];
-                for(int n = 1; n <= 6; n++)
-                {
-                    if(line.StartsWith(new string('#', n) + ' '))
-                    {
-                        line = line.Substring(n + 1);
-                        break;
-                    }
-                }
-                str += line + "\r\n";
-            }
-            return str;
         }
     }
 }

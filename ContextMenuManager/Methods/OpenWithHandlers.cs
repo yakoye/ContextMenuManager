@@ -60,11 +60,12 @@ namespace ContextMenuManager.Methods
                         || (!string.IsNullOrEmpty(c.AppName) && (c.AppName.Equals(sh.Name, StringComparison.OrdinalIgnoreCase)
                             || (c.IsPackaged && c.AppName.Equals(sh.UIName, StringComparison.OrdinalIgnoreCase))))
                         || (c.IsPackaged && !string.IsNullOrEmpty(c.CustomName) && c.CustomName.Equals(sh.UIName, StringComparison.OrdinalIgnoreCase));
-                    if(same && !handler.KeyPaths.Contains(c.KeyPath, StringComparer.OrdinalIgnoreCase))
-                    {
-                        handler.KeyPaths.Add(c.KeyPath);
-                        matched.Add(c);
-                    }
+                    if(!same) continue;
+                    matched.Add(c);
+                    //系统还在列出这个程序，说明让它出现的不是已带 NoOpenWith 的这一项
+                    //（如 Windows 自带的 Applications\notepad.exe），算进来开关就会显示成关
+                    if(c.Hidden) continue;
+                    if(!handler.KeyPaths.Contains(c.KeyPath, StringComparer.OrdinalIgnoreCase)) handler.KeyPaths.Add(c.KeyPath);
                 }
                 result.Add(handler);
             }
@@ -83,11 +84,17 @@ namespace ContextMenuManager.Methods
                     IconLocation = group.Select(c => c.IconLocation).FirstOrDefault(i => !string.IsNullOrEmpty(i)) ?? exePath,
                     Shown = false
                 };
-                handler.KeyPaths.AddRange(group.Select(c => c.KeyPath).Distinct(StringComparer.OrdinalIgnoreCase));
+                //Windows 自带程序的 Applications 项本来就带 NoOpenWith，重新显示时不要动它，除非只有它
+                List<Candidate> keys = group.Where(c => !(IsApplicationsKey(c.KeyPath) && IsWindowsProgram(c.ExePath))).ToList();
+                if(keys.Count == 0) keys = group.ToList();
+                handler.KeyPaths.AddRange(keys.Select(c => c.KeyPath).Distinct(StringComparer.OrdinalIgnoreCase));
                 result.Add(handler);
             }
             return result;
         }
+
+        private static bool IsWindowsProgram(string exePath)
+            => !string.IsNullOrEmpty(exePath) && !DisableRules.IsThirdPartyCommand($"\"{exePath}\"");
 
         /// <summary>这一项是否没被 NoOpenWith 隐藏（所有相关注册表项都没有 NoOpenWith）</summary>
         public static bool IsVisible(IEnumerable<string> keyPaths)

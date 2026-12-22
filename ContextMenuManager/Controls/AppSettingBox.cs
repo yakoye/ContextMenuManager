@@ -18,7 +18,7 @@ namespace ContextMenuManager.Controls
             mliConfigDir.AddCtrs(new Control[] { cmbConfigDir, btnConfigDir });
             mliBackup.AddCtrs(new Control[] { chkBackup, btnBackupDir });
             mliUpdate.AddCtrs(new Control[] { cmbUpdate, btnUpdate });
-            mliRepo.AddCtr(cmbRepo);
+            mliAutoCheck.AddCtrs(new Control[] { chkAutoCheck, btnAutoCheckLog });
             mliTopMost.AddCtr(chkTopMost);
             mliProtect.AddCtr(chkProtect);
             mliEngine.AddCtr(cmbEngine);
@@ -29,25 +29,25 @@ namespace ContextMenuManager.Controls
             mliHideDisabledItems.AddCtr(chkHideDisabledItems);
             mliHideSysStoreItems.AddCtr(chkHideSysStoreItems);
 
+            ToolTipBox.SetToolTip(chkAutoCheck, AppString.Tip.AutoCheck);
+            ToolTipBox.SetToolTip(btnAutoCheckLog, AppString.Tip.AutoCheckLog);
             ToolTipBox.SetToolTip(btnUpdate, AppString.Tip.ImmediatelyCheck);
             ToolTipBox.SetToolTip(cmbConfigDir, AppString.Tip.ConfigPath);
             ToolTipBox.SetToolTip(btnConfigDir, AppString.Menu.FileLocation);
             ToolTipBox.SetToolTip(btnBackupDir, AppString.Menu.FileLocation);
 
-            cmbRepo.Items.AddRange(new[] { "Github", "Gitee" });
             cmbConfigDir.Items.AddRange(new[] { AppString.Other.AppDataDir, AppString.Other.AppDir });
             cmbEngine.Items.AddRange(AppConfig.EngineUrlsDic.Keys.ToArray());
             cmbEngine.Items.Add(AppString.Other.CustomEngine);
             cmbUpdate.Items.AddRange(new[] { AppString.Other.OnceAWeek, AppString.Other.OnceAMonth,
                 AppString.Other.OnceASeason, AppString.Other.NeverCheck });
 
-            cmbConfigDir.Width = cmbEngine.Width = cmbUpdate.Width = cmbRepo.Width = 120.DpiZoom();
+            cmbConfigDir.Width = cmbEngine.Width = cmbUpdate.Width = 120.DpiZoom();
             cmbConfigDir.DropDownStyle = cmbEngine.DropDownStyle = cmbUpdate.DropDownStyle
-                = cmbRepo.DropDownStyle = ComboBoxStyle.DropDownList;
+                = ComboBoxStyle.DropDownList;
             cmbConfigDir.AutosizeDropDownWidth();
             cmbEngine.AutosizeDropDownWidth();
             cmbUpdate.AutosizeDropDownWidth();
-            cmbRepo.AutosizeDropDownWidth();
 
             btnUpdate.MouseDown += (sender, e) =>
             {
@@ -65,7 +65,8 @@ namespace ContextMenuManager.Controls
             chkOpenMoreExplorer.CheckChanged += () => AppConfig.OpenMoreExplorer = chkOpenMoreExplorer.Checked;
             chkHideDisabledItems.CheckChanged += () => AppConfig.HideDisabledItems = chkHideDisabledItems.Checked;
             chkHideSysStoreItems.CheckChanged += () => AppConfig.HideSysStoreItems = chkHideSysStoreItems.Checked;
-            cmbRepo.SelectionChangeCommitted += (sender, e) => AppConfig.RequestUseGithub = cmbRepo.SelectedIndex == 0;
+            chkAutoCheck.CheckChanged += () => ChangeAutoCheck();
+            btnAutoCheckLog.MouseDown += (sender, e) => OpenAutoCheckLog();
             chkShowFilePath.CheckChanged += () => AppConfig.ShowFilePath = chkShowFilePath.Checked;
             cmbUpdate.SelectionChangeCommitted += (sender, e) => ChangeUpdateFrequency();
             cmbConfigDir.SelectionChangeCommitted += (sender, e) => ChangeConfigDir();
@@ -80,11 +81,14 @@ namespace ContextMenuManager.Controls
         readonly ComboBox cmbConfigDir = new ComboBox();
         readonly PictureButton btnConfigDir = new PictureButton(AppImage.Open);
 
-        readonly MyListItem mliRepo = new MyListItem
+        readonly MyListItem mliAutoCheck = new MyListItem
         {
-            Text = AppString.Other.SetRequestRepo
+            Text = AppString.Other.AutoCheck,
+            //计划任务的 XML 格式从 Vista 开始支持
+            Visible = WinOsVersion.Current >= WinOsVersion.Vista
         };
-        readonly ComboBox cmbRepo = new ComboBox();
+        readonly MyCheckBox chkAutoCheck = new MyCheckBox();
+        readonly PictureButton btnAutoCheckLog = new PictureButton(AppImage.Open);
 
         readonly MyListItem mliBackup = new MyListItem
         {
@@ -163,11 +167,11 @@ namespace ContextMenuManager.Controls
 
         public void LoadItems()
         {
-            this.AddItems(new[] { mliConfigDir, mliUpdate, mliRepo, mliEngine, mliBackup, mliTopMost, mliProtect, mliShowFilePath,
+            this.AddItems(new[] { mliConfigDir, mliAutoCheck, mliUpdate, mliEngine, mliBackup, mliTopMost, mliProtect, mliShowFilePath,
                 mliHideDisabledItems, mliHideSysStoreItems, mliOpenMoreRegedit, mliOpenMoreExplorer, mliWinXSortable });
             foreach(MyListItem item in this.Controls) item.HasImage = false;
             cmbConfigDir.SelectedIndex = AppConfig.SaveToAppDir ? 1 : 0;
-            cmbRepo.SelectedIndex = AppConfig.RequestUseGithub ? 0 : 1;
+            chkAutoCheck.SetCheckedSilently(AutoCheck.IsEnabled);
             cmbUpdate.SelectedIndex = GetUpdateSelectIndex();
             cmbEngine.SelectedIndex = GetEngineSelectIndex();
             chkBackup.Checked = AppConfig.AutoBackup;
@@ -179,6 +183,32 @@ namespace ContextMenuManager.Controls
             chkOpenMoreExplorer.Checked = AppConfig.OpenMoreExplorer;
             chkHideDisabledItems.Checked = AppConfig.HideDisabledItems;
             chkHideSysStoreItems.Checked = AppConfig.HideSysStoreItems;
+        }
+
+        private void ChangeAutoCheck()
+        {
+            this.Cursor = Cursors.WaitCursor;
+            try
+            {
+                if(chkAutoCheck.Checked) AutoCheck.Enable();
+                else AutoCheck.Disable();
+            }
+            catch(System.Exception e)
+            {
+                AppMessageBox.Show(AppString.Message.AutoCheckFailed + "\r\n" + e.Message);
+            }
+            chkAutoCheck.SetCheckedSilently(AutoCheck.IsEnabled);
+            this.Cursor = Cursors.Default;
+        }
+
+        private static void OpenAutoCheckLog()
+        {
+            if(!File.Exists(AutoCheck.LogPath))
+            {
+                AppMessageBox.Show(AppString.Message.AutoCheckNoLog, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            using(System.Diagnostics.Process.Start("notepad.exe", $"\"{AutoCheck.LogPath}\"")) { }
         }
 
         private void ChangeConfigDir()

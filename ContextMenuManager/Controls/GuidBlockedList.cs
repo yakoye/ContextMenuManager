@@ -53,6 +53,7 @@ namespace ContextMenuManager.Controls
                     {
                         string value = guid.ToString("B");
                         Array.ForEach(BlockedPaths, path => Registry.SetValue(path, value, ""));
+                        DisableRules.RememberBlockedGuid(guid);
                         for(int i = 1; i < Controls.Count; i++)
                         {
                             if(((GuidBlockedItem)Controls[i]).Guid.Equals(guid))

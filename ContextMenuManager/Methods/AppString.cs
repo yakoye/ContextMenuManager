@@ -256,6 +256,13 @@ namespace ContextMenuManager.Methods
             public static string WebDataReadFailed { get; set; }
             public static string OpenWebUrl { get; set; }
             public static string SelectSubMenuMode { get; set; }
+            public static string DicIsLatest { get; set; }
+            public static string AutoCheckFailed { get; set; }
+            public static string AutoCheckNoLog { get; set; }
+            public static string AutoCheckNoRules { get; set; }
+            public static string AutoCheckNothing { get; set; }
+            public static string AutoCheckClosed { get; set; }
+            public static string AutoCheckNeedRestart { get; set; }
         }
 
         /// <summary>提示文本</summary>
@@ -278,6 +285,8 @@ namespace ContextMenuManager.Methods
             public static string CreateGroup { get; set; }
             public static string DropOrSelectObject { get; set; }
             public static string ImmediatelyCheck { get; set; }
+            public static string AutoCheck { get; set; }
+            public static string AutoCheckLog { get; set; }
         }
 
         /// <summary>其他文本</summary>
@@ -337,6 +346,8 @@ namespace ContextMenuManager.Methods
             public static string SetPerceivedType { get; set; }
             public static string SetDefaultDropEffect { get; set; }
             public static string TopMost { get; set; }
+            public static string OpenWithCannotHide { get; set; }
+            public static string AutoCheck { get; set; }
         }
     }
 }

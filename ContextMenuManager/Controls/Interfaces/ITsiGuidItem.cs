@@ -62,6 +62,9 @@ namespace ContextMenuManager.Controls.Interfaces
                     Microsoft.Win32.Registry.SetValue(path, Item.Guid.ToString("B"), string.Empty);
                 }
             }
+            //锁定状态要和规则一致，不然解除锁定后下次启动又被锁回去
+            if(TsiBlockGuid.Checked) DisableRules.ForgetBlockedGuid(Item.Guid);
+            else DisableRules.RememberBlockedGuid(Item.Guid);
             ExplorerRestarter.Show();
         }
 

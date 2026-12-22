@@ -26,10 +26,14 @@ namespace ContextMenuManager.Controls
         public void UpdateText()
         {
             string location = Handler.ExePath ?? AppString.Other.PackagedApp;
+            if(!CanHide) location += $"  ({AppString.Other.OpenWithCannotHide})";
             this.Text = $"{Handler.Name}\n{location}";
         }
 
         public OpenWithHandler Handler { get; }
+
+        /// <summary>找不到是哪个注册表项让它出现在菜单里，就没法隐藏</summary>
+        private bool CanHide => Handler.KeyPaths.Count > 0;
 
         public bool ItemVisible
         {
@@ -72,6 +76,8 @@ namespace ContextMenuManager.Controls
                 OpenWithHandlers.ResetName(Handler);
                 (this.Parent as OpenWithList)?.RefreshExtensionNames();
             };
+            //关不掉的项不给开关，免得显示成“关”却什么都没改
+            ChkVisible.Visible = CanHide;
             //一个程序可能同时由多个注册表项（ProgID、Applications\xxx.exe）带进菜单，开关会一起改
             ToolTipBox.SetToolTip(ChkVisible, string.Join("\n", Handler.KeyPaths.ToArray()));
         }
