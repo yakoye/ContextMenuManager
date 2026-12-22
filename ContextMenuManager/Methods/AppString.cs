@@ -304,6 +304,8 @@ namespace ContextMenuManager.Methods
             public static string ImmediatelyCheck { get; set; }
             public static string AutoCheck { get; set; }
             public static string AutoCheckLog { get; set; }
+            public static string ClassicMenu { get; set; }
+            public static string JumpToPage { get; set; }
             public static string NewMenus { get; set; }
             public static string ExportRules { get; set; }
             public static string ImportRules { get; set; }
@@ -372,6 +374,11 @@ namespace ContextMenuManager.Methods
             public static string Export { get; set; }
             public static string Import { get; set; }
             public static string RulesFileName { get; set; }
+            public static string ClassicMenu { get; set; }
+            public static string SearchHint { get; set; }
+            public static string SearchResult { get; set; }
+            public static string SearchTooMany { get; set; }
+            public static string SearchNoResult { get; set; }
             public static string AutoCheck { get; set; }
         }
     }

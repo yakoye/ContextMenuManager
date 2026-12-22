@@ -21,6 +21,7 @@ namespace ContextMenuManager
             this.Text = AppString.General.AppName;
             this.Controls.Add(explorerRestarter);
             ToolBar.AddButtons(ToolBarButtons);
+            searchBox.AddToToolBar(ToolBar);
             MainBody.Controls.AddRange(MainControls);
             ToolBarButtons[3].CanBeSelected = false;
             ToolBarButtons[3].MouseDown += (sender, e) => RefreshApp();
@@ -33,6 +34,8 @@ namespace ContextMenuManager
             this.Shown += (sender, e) => StartPreload();
             VisibleCheckBox.ItemVisibleChanged += SyncBlockedItems;
             preloadTimer.Tick += (sender, e) => PreloadNextScene();
+            searchBox.Search += (sender, e) => Search();
+            searchList.Jump += entry => this.BeginInvoke(new Action(() => JumpToEntry(entry)));
             this.FormClosing += (sender, e) => CloseMainForm();
             AddCachedPages();
             HoveredToShowItemPath();
@@ -55,8 +58,8 @@ namespace ContextMenuManager
         {
             shellList, shellNewList, sendToList, openWithList, winXList,
             enhanceMenusList, detailedEditList, guidBlockedList, iEList,
-            appSettingBox, languagesBox, dictionariesBox, aboutMeBox, donateBox
-        }.Concat(sceneLists.Values.Cast<Control>()).ToArray();
+            appSettingBox, languagesBox, dictionariesBox, aboutMeBox, donateBox, searchList
+        }.Concat(sceneLists.Values.Cast<Control>()).Concat(searchOnlyLists.Cast<Control>()).ToArray();
 
         readonly ShellList shellList = new ShellList();
 
@@ -108,6 +111,21 @@ namespace ContextMenuManager
         readonly ReadOnlyRichTextBox aboutMeBox = new ReadOnlyRichTextBox();
         readonly DonateBox donateBox = new DonateBox();
         readonly ExplorerRestarter explorerRestarter = new ExplorerRestarter();
+
+        readonly SearchBox searchBox = new SearchBox(AppString.Other.SearchHint);
+        readonly SearchList searchList = new SearchList();
+        /// <summary>这几页平时共用 shellList，搜索时各用一个列表加载，不显示，离开搜索就清空</summary>
+        readonly ShellList[] searchOnlyLists = new[]
+        {
+            ShellList.Scenes.LnkFile, ShellList.Scenes.UwpLnk, ShellList.Scenes.ExeFile,
+            ShellList.Scenes.UnknownType, ShellList.Scenes.DragDrop
+        }.Select(scene => new ShellList { Scene = scene }).ToArray();
+        /// <summary>正在显示搜索结果，此时侧边栏没有选中项</summary>
+        bool isSearching = false;
+        /// <summary>从结果跳到所在页面时保留关键字，点搜索框可以回来</summary>
+        bool keepKeyword = false;
+        /// <summary>搜索范围内的所有项，开始搜索或页面重新加载后重建</summary>
+        List<SearchEntry> searchEntries = null;
 
         static readonly string[] GeneralItems =
         {
@@ -279,9 +297,11 @@ namespace ContextMenuManager
         private void ShowCachedPage(MyList list)
         {
             CachedPage page = cachedPages.Find(p => p.List == list);
-            if(!page.IsLoaded || page.IsStale || page.GetState?.Invoke() != page.LoadedState) LoadCachedPage(page);
+            if(!page.IsLoaded || IsOutdated(page)) LoadCachedPage(page);
             list.Visible = true;
         }
+
+        private static bool IsOutdated(CachedPage page) => page.IsStale || page.GetState?.Invoke() != page.LoadedState;
 
         private static void LoadCachedPage(CachedPage page)
         {
@@ -300,6 +320,8 @@ namespace ContextMenuManager
         private void OnBodyInput()
         {
             int tab = ToolBar.SelectedIndex, index = SideBar.SelectedIndex;
+            //搜索结果里能直接开关的都是菜单项，影响范围和在主页上操作一样
+            if(isSearching) tab = 0;
             //“其他规则”页（增强菜单、详细编辑、公共引用、自定义注册表路径等）和“菜单分析”能改动主页各场景的注册表项，
             //“关于”里的程序设置（隐藏已禁用项目等）影响列表显示
             if(tab == 2 || tab == 4 || (tab == 1
@@ -380,7 +402,14 @@ namespace ContextMenuManager
             }
             if(ToolBar.SelectedIndex == 0 && (loadedSceneLists.Count < sceneLists.Count
                 || cachedPages.Any(page => !page.IsPreloaded))) preloadTimer.Start();
-            if(SideBar.SelectedIndex == -1) return;
+            searchEntries = null;
+            if(SideBar.SelectedIndex == -1)
+            {
+                if(isSearching) ShowSearchResults();
+                return;
+            }
+            isSearching = false;
+            if(!keepKeyword) searchBox.ClearSilently();
             switch(ToolBar.SelectedIndex)
             {
                 case 0:
@@ -529,7 +558,9 @@ namespace ContextMenuManager
             if(MouseButtons != MouseButtons.None) return;
             if(creatingHandlesList != null)
             {
-                if(creatingHandlesList.CreateHandles(30)) creatingHandlesList = null;
+                //每个进程最多一万个窗口句柄，菜单项特别多时不再提前建，显示到哪页再建
+                bool isTooMany = GetGuiResources(System.Diagnostics.Process.GetCurrentProcess().Handle, 1) > 6000;
+                if(isTooMany || creatingHandlesList.CreateHandles(30)) creatingHandlesList = null;
                 return;
             }
             foreach(ShellList.Scenes scene in GeneralShellScenes)
@@ -618,12 +649,155 @@ namespace ContextMenuManager
         [DllImport("user32.dll")]
         private static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
 
+        [DllImport("user32.dll")]
+        private static extern int GetGuiResources(IntPtr hProcess, int uiFlags);
+
         /// <summary>离用户上次动鼠标、键盘过了多少毫秒</summary>
         private static uint GetIdleMilliseconds()
         {
             LASTINPUTINFO info = new LASTINPUTINFO { cbSize = Marshal.SizeOf(typeof(LASTINPUTINFO)) };
             return GetLastInputInfo(ref info) ? unchecked((uint)Environment.TickCount - info.dwTime) : uint.MaxValue;
         }
+
+        #region 搜索
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if(keyData == (Keys.Control | Keys.F) && searchBox.Visible)
+            {
+                searchBox.FocusAndSelectAll();
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void Search()
+        {
+            if(searchBox.Keyword == "")
+            {
+                //清空了关键字，回到搜索之前的页面
+                if(isSearching) SideBar.SelectedIndex = lastItemIndex[ToolBar.SelectedIndex];
+            }
+            else if(isSearching) ShowSearchResults();
+            else
+            {
+                isSearching = true;
+                SideBar.SelectedIndex = -1;//由 SwitchItem 显示结果
+            }
+        }
+
+        private void ShowSearchResults()
+        {
+            this.Cursor = Cursors.WaitCursor;
+            if(searchEntries == null) searchEntries = GetSearchEntries();
+            searchList.LoadInBatch(() => searchList.ShowResults(searchEntries, searchBox.Keyword));
+            searchList.Visible = true;
+            MainBody.AutoScrollPosition = System.Drawing.Point.Empty;
+            this.SuspendMainBodyWhenMove = searchList.Controls.Count > 50;
+            this.Cursor = Cursors.Default;
+        }
+
+        /// <summary>主页各页、文件类型里固定的几页、右键拖拽，以及增强菜单和详细编辑（只能跳过去改）</summary>
+        private List<SearchEntry> GetSearchEntries()
+        {
+            List<SearchEntry> entries = new List<SearchEntry>();
+            void Add(MyList list, int toolBarIndex, int sideBarIndex, string toolBarText, string sideBarText)
+            {
+                string place = $"{toolBarText}  ▶  {sideBarText}";
+                bool isMenuPage = toolBarIndex != 2 || list is ShellList;
+                foreach(MyListItem item in list.Controls.OfType<MyListItem>())
+                {
+                    if(isMenuPage ? item is IChkVisibleItem : item is FoldSubItem)
+                        entries.Add(new SearchEntry(item, toolBarIndex, sideBarIndex, place, isMenuPage));
+                }
+            }
+            //某一页加载失败时跳过，不影响搜其他页
+            void TryDo(Action action)
+            {
+                try { action(); }
+                catch { }
+            }
+            //只读取列表，不改注册表项的所有者，切换开关时才取权限
+            void LoadShellList(ShellList list, Action load)
+            {
+                list.IsPreloading = true;
+                try { load(); }
+                finally { list.IsPreloading = false; }
+            }
+
+            if(sceneListsMaybeStale)
+            {
+                sceneListsMaybeStale = false;
+                InvalidateSceneLists();
+            }
+            for(int i = 0; i < GeneralShellScenes.Length; i++)
+            {
+                int index = i;
+                ShellList list = sceneLists[GeneralShellScenes[index]];
+                TryDo(() =>
+                {
+                    LoadShellList(list, () => EnsureSceneLoaded(list.Scene));
+                    Add(list, 0, index, AppString.ToolBar.Home, GeneralItems[index]);
+                });
+            }
+            foreach(CachedPage page in cachedPages)
+            {
+                TryDo(() =>
+                {
+                    //增强菜单、详细编辑只取名称，内容变没变没关系
+                    bool isLoaded = page.IsLoaded && (page.ToolBarIndex == 2 || !IsOutdated(page));
+                    //开启了排序时，加载 Win+X 会整理文件名并提示用户，只在用户打开那一页时做
+                    if(!isLoaded && page.List == winXList && AppConfig.WinXSortable) return;
+                    if(!isLoaded) LoadCachedPage(page);
+                    if(page.ToolBarIndex == 0) Add(page.List, 0, page.SideBarIndex, AppString.ToolBar.Home, GeneralItems[page.SideBarIndex]);
+                    else Add(page.List, 2, page.SideBarIndex, AppString.ToolBar.Rule, OtherRuleItems[page.SideBarIndex]);
+                });
+            }
+            foreach(ShellList list in searchOnlyLists)
+            {
+                TryDo(() =>
+                {
+                    list.ClearItems();
+                    LoadShellList(list, () => list.LoadInBatch(list.LoadItems));
+                    if(list.Scene == ShellList.Scenes.DragDrop) Add(list, 2, 3, AppString.ToolBar.Rule, AppString.SideBar.DragDrop);
+                    else
+                    {
+                        int index = Array.IndexOf(TypeShellScenes, list.Scene);
+                        Add(list, 1, index, AppString.ToolBar.Type, TypeItems[index]);
+                    }
+                });
+            }
+            return entries;
+        }
+
+        /// <summary>跳到搜索结果所在的页面，滚动到那一项并高亮一下</summary>
+        private void JumpToEntry(SearchEntry entry)
+        {
+            if(!isSearching || entry.Source.IsDisposed) return;
+            string key = SearchEntry.GetKey(entry.Source);
+            keepKeyword = true;
+            try { JumpItem(entry.ToolBarIndex, entry.SideBarIndex); }
+            finally { keepKeyword = false; }
+            MyList list = MainControls.OfType<MyList>().FirstOrDefault(ctr => ctr.Visible);
+            if(list == null) return;
+            MyListItem item = list.Controls.Contains(entry.Source) ? entry.Source
+                : list.Controls.OfType<MyListItem>().FirstOrDefault(i => SearchEntry.GetKey(i) == key);
+            if(item == null) return;
+            if(item is FoldSubItem subItem && subItem.FoldGroupItem != null) subItem.FoldGroupItem.IsFold = false;
+            MainBody.ScrollControlIntoView(item);
+            list.HoveredItem = item;
+            System.Drawing.Color backColor = item.BackColor;
+            item.BackColor = System.Drawing.Color.FromArgb(200, 230, 250);
+            System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1500 };
+            timer.Tick += (sender, e) =>
+            {
+                timer.Dispose();
+                if(!item.IsDisposed) item.BackColor = backColor;
+            };
+            timer.Start();
+        }
+
+        #endregion
 
         private void SwitchTypeItem()
         {

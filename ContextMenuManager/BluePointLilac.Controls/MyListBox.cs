@@ -104,6 +104,9 @@ namespace BluePointLilac.Controls
             return true;
         }
 
+        /// <summary>鼠标经过列表项时是否把焦点移过去（旧系统上滚轮只对有焦点的控件有效）</summary>
+        public bool FocusHoveredItem { get; set; } = true;
+
         private MyListItem hoveredItem;
         public MyListItem HoveredItem
         {
@@ -123,7 +126,7 @@ namespace BluePointLilac.Controls
                     value.ForeColor = Color.FromArgb(0, 138, 217);
                     //value.BackColor = Color.FromArgb(200, 230, 250);
                     //value.Font = new Font(hoveredItem.Font, FontStyle.Bold);
-                    value.Focus();
+                    if(FocusHoveredItem) value.Focus();
                 }
                 HoveredItemChanged?.Invoke(this, null);
             }

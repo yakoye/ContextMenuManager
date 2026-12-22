@@ -128,12 +128,13 @@ namespace ContextMenuManager.Controls
                     using(RegistryKey root = Registry.ClassesRoot)
                     using(RegistryKey extensionKey = root.OpenSubKey(FileExtension))
                     {
-                        string guidPath = extensionKey.GetValue("")?.ToString();
+                        //普通文件、文件夹的扩展名可能没有登记，或者没有 DefaultIcon
+                        string guidPath = extensionKey?.GetValue("")?.ToString();
                         if(guidPath != null)
                         {
                             using(RegistryKey guidKey = root.OpenSubKey($@"{guidPath}\DefaultIcon"))
                             {
-                                location = guidKey.GetValue("")?.ToString();
+                                location = guidKey?.GetValue("")?.ToString();
                             }
                         }
                     }
@@ -156,7 +157,7 @@ namespace ContextMenuManager.Controls
                     using(RegistryKey root = Registry.ClassesRoot)
                     using(RegistryKey extensionKey = root.OpenSubKey(FileExtension))
                     {
-                        string guidPath = extensionKey.GetValue("")?.ToString();
+                        string guidPath = extensionKey?.GetValue("")?.ToString();
                         if(guidPath != null)
                         {
                             string regPath = $@"{root.Name}\{guidPath}\DefaultIcon";

@@ -27,13 +27,15 @@ namespace ContextMenuManager.Methods
             /// <summary>给注册表项加一个值，如“打开方式”的 NoOpenWith</summary>
             RegValue,
             /// <summary>CLSID 加入 Shell Extensions\Blocked（Win11 新式菜单、UWP 菜单）</summary>
-            BlockedGuid
+            BlockedGuid,
+            /// <summary>“发送到”文件夹里的文件：加隐藏属性。Path 用 %AppData% 开头，导出到别的电脑也能用</summary>
+            SendTo
         }
 
         public sealed class Rule
         {
             public Kinds Kind { get; set; }
-            /// <summary>ShellVerb、RegValue：注册表项；MoveKey：启用时的完整路径</summary>
+            /// <summary>ShellVerb、RegValue：注册表项；MoveKey：启用时的完整路径；SendTo：文件路径</summary>
             public string Path { get; set; }
             /// <summary>MoveKey：关闭后挪到的完整路径</summary>
             public string DisabledPath { get; set; }
@@ -53,6 +55,9 @@ namespace ContextMenuManager.Methods
         }
 
         private static string RulesPath => $@"{AppConfig.AppDataDir}\DisabledRules.xml";
+        /// <summary>规则文件格式：2 起包含“发送到”的项，更早的文件读进来时把当前隐藏的补上</summary>
+        private const int FileVersion = 2;
+        private const string SendToDir = @"%AppData%\Microsoft\Windows\SendTo";
         private static List<Rule> rules;
         /// <summary>rules 对应的文件修改时间，文件被另一个进程（自动检查）改过就重新读</summary>
         private static DateTime rulesTime;
@@ -70,8 +75,14 @@ namespace ContextMenuManager.Methods
             if(rules != null && time == rulesTime) return rules;
             try
             {
-                rules = Load(RulesPath);
+                rules = Load(RulesPath, out int version);
                 rulesTime = time;
+                if(version < FileVersion && time != DateTime.MinValue)
+                {
+                    AddHiddenSendToItems(rules);
+                    try { Save(); }
+                    catch { }//下次再补
+                }
             }
             catch(XmlException)
             {
@@ -93,7 +104,9 @@ namespace ContextMenuManager.Methods
             {
                 if(!File.Exists(RulesPath))
                 {
-                    rules = LoadOldRules() ?? ImportCurrentlyDisabled();
+                    rules = LoadOldRules();
+                    if(rules != null) AddHiddenSendToItems(rules);
+                    else rules = ImportCurrentlyDisabled();
                     Save();
                 }
                 ApplyAll();
@@ -127,7 +140,7 @@ namespace ContextMenuManager.Methods
                     catch(Exception e) when(e is UnauthorizedAccessException || e is System.Security.SecurityException)
                     {
                         //注册表项归 TrustedInstaller 所有时要先取得所有权（在界面上切换开关时也是这样）
-                        if(rule.Path == null) throw;
+                        if(rule.Path == null || rule.Kind == Kinds.SendTo) throw;
                         ShellList.EnsureOwnerShip(rule.Path, rule.Kind == Kinds.MoveKey);
                         changed = Reapply(rule, list, ref rulesChanged);
                     }
@@ -184,6 +197,7 @@ namespace ContextMenuManager.Methods
             int notFound = newRules.Count(rule =>
             {
                 if(rule.Kind == Kinds.BlockedGuid) return false;
+                if(rule.Kind == Kinds.SendTo) return !FileOrDirExists(Environment.ExpandEnvironmentVariables(rule.Path));
                 return !KeyExists(rule.Path) && (rule.DisabledPath == null || !KeyExists(rule.DisabledPath));
             });
             GetRules().AddRange(newRules);
@@ -309,6 +323,9 @@ namespace ContextMenuManager.Methods
                     foreach(string keyPath in extItem.Handler.KeyPaths)
                         list.Add(new Rule { Kind = Kinds.RegValue, Path = keyPath, ValueName = OpenWithHandlers.NoOpenWith, Text = extItem.Handler.Name });
                     break;
+                case SendToItem sendToItem:
+                    list.Add(CreateSendToRule(sendToItem.FilePath, text));
+                    break;
                 case UwpModeItem uwpItem:
                     list.Add(new Rule { Kind = Kinds.BlockedGuid, Guid = uwpItem.Guid, Text = text });
                     break;
@@ -319,6 +336,9 @@ namespace ContextMenuManager.Methods
             }
             return list;
         }
+
+        private static Rule CreateSendToRule(string filePath, string text)
+            => new Rule { Kind = Kinds.SendTo, Path = $@"{SendToDir}\{System.IO.Path.GetFileName(filePath)}", Text = text };
 
         /// <summary>取列表项第一行文字（第二行通常是路径）</summary>
         private static string GetFirstLine(IChkVisibleItem item)
@@ -357,6 +377,16 @@ namespace ContextMenuManager.Methods
                         if(GuidBlockedList.BlockedPaths.Any(path => Registry.GetValue(path, name, null) != null)) return false;
                         foreach(string path in GuidBlockedList.BlockedPaths) Registry.SetValue(path, name, "");
                         NeedRestartExplorer = true;
+                        return true;
+                    }
+                case Kinds.SendTo:
+                    {
+                        //软件更新时会删掉重建快捷方式，新建的没有隐藏属性
+                        string path = Environment.ExpandEnvironmentVariables(rule.Path);
+                        if(!FileOrDirExists(path)) return false;
+                        FileAttributes attributes = File.GetAttributes(path);
+                        if((attributes & FileAttributes.Hidden) != 0) return false;
+                        File.SetAttributes(path, attributes | FileAttributes.Hidden);
                         return true;
                     }
             }
@@ -432,6 +462,8 @@ namespace ContextMenuManager.Methods
             }
             return changed;
         }
+
+        private static bool FileOrDirExists(string path) => File.Exists(path) || Directory.Exists(path);
 
         private static bool KeyExists(string path)
         {
@@ -583,7 +615,26 @@ namespace ContextMenuManager.Methods
                     }
                 }
             }
+            AddHiddenSendToItems(list);
             return list;
+        }
+
+        /// <summary>“发送到”文件夹里已经隐藏的项（desktop.ini 本来就是隐藏的，不算）</summary>
+        private static void AddHiddenSendToItems(List<Rule> list)
+        {
+            try
+            {
+                foreach(FileSystemInfo info in new DirectoryInfo(Environment.ExpandEnvironmentVariables(SendToDir)).GetFileSystemInfos())
+                {
+                    if((info.Attributes & FileAttributes.Hidden) == 0) continue;
+                    if(info.Name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
+                    string text = DesktopIni.GetLocalizedFileNames(info.FullName, true);
+                    if(string.IsNullOrEmpty(text)) text = System.IO.Path.GetFileNameWithoutExtension(info.Name);
+                    Rule rule = CreateSendToRule(info.FullName, text);
+                    if(!list.Any(r => r.Id == rule.Id)) list.Add(rule);
+                }
+            }
+            catch { }
         }
 
         /// <summary>命令指向的程序不在 Windows 目录（及 Program Files 下的 Windows 组件目录）里</summary>
@@ -647,12 +698,16 @@ namespace ContextMenuManager.Methods
         }
 
         /// <summary>读规则文件。文件损坏时抛 XmlException，由调用方处理</summary>
-        private static List<Rule> Load(string path)
+        private static List<Rule> Load(string path) => Load(path, out _);
+
+        private static List<Rule> Load(string path, out int version)
         {
+            version = 1;
             List<Rule> list = new List<Rule>();
             if(!File.Exists(path)) return list;
             XmlDocument doc = new XmlDocument();
             doc.Load(path);
+            if(int.TryParse(doc.DocumentElement.GetAttribute("Version"), out int value)) version = value;
             foreach(XmlElement xe in doc.DocumentElement.ChildNodes.OfType<XmlElement>())
             {
                 if(!Enum.IsDefined(typeof(Kinds), xe.GetAttribute("Kind"))) continue;
@@ -688,6 +743,12 @@ namespace ContextMenuManager.Methods
                 case Kinds.RegValue:
                     return rule.Path != null && rule.Path.StartsWith(RegistryEx.CLASSES_ROOT + "\\", cmp)
                         && OpenWithHandlers.NoOpenWith.Equals(rule.ValueName, cmp);
+                case Kinds.SendTo:
+                    //只认“发送到”文件夹里的文件
+                    if(rule.Path == null || !rule.Path.StartsWith(SendToDir + "\\", cmp)) return false;
+                    string fileName = rule.Path.Substring(SendToDir.Length + 1);
+                    return fileName.Trim('.', ' ') != "" && !fileName.Contains("%") && fileName.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) < 0
+                        && !fileName.Equals("desktop.ini", cmp);
                 case Kinds.ShellVerb:
                     return rule.Path != null && RegistryEx.GetKeyName(RegistryEx.GetParentPath(rule.Path)).Equals("shell", cmp);
                 case Kinds.MoveKey:
@@ -715,6 +776,7 @@ namespace ContextMenuManager.Methods
             doc.AppendChild(doc.CreateXmlDeclaration("1.0", "utf-8", null));
             doc.AppendChild(doc.CreateComment(" 关掉的右键菜单项。程序启动时会检查，被其他软件重新打开的会自动再关掉。在界面上重新打开某项，对应规则会自动删除。 "));
             XmlElement root = doc.CreateElement("DisabledRules");
+            root.SetAttribute("Version", FileVersion.ToString());
             doc.AppendChild(root);
             foreach(Rule rule in list)
             {

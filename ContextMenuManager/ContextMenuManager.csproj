@@ -392,6 +392,13 @@
     <Compile Include="Methods\DisableRules.cs" />
     <Compile Include="Methods\AutoCheck.cs" />
     <Compile Include="Methods\NewMenus.cs" />
+    <Compile Include="Methods\ClassicMenu.cs" />
+    <Compile Include="BluePointLilac.Controls\SearchBox.cs">
+      <SubType>Component</SubType>
+    </Compile>
+    <Compile Include="Controls\SearchList.cs">
+      <SubType>Component</SubType>
+    </Compile>
     <Compile Include="Controls\NewMenusForm.cs">
       <SubType>Form</SubType>
     </Compile>

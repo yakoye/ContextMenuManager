@@ -20,6 +20,7 @@ namespace ContextMenuManager.Controls
             mliUpdate.AddCtrs(new Control[] { cmbUpdate, btnUpdate });
             mliAutoCheck.AddCtrs(new Control[] { chkAutoCheck, btnAutoCheckLog });
             mliNewMenus.AddCtr(chkNewMenus);
+            mliClassicMenu.AddCtr(chkClassicMenu);
             mliRules.AddCtrs(new Control[] { btnImportRules, btnExportRules });
             mliTopMost.AddCtr(chkTopMost);
             mliProtect.AddCtr(chkProtect);
@@ -34,6 +35,7 @@ namespace ContextMenuManager.Controls
             ToolTipBox.SetToolTip(chkAutoCheck, AppString.Tip.AutoCheck);
             ToolTipBox.SetToolTip(btnAutoCheckLog, AppString.Tip.AutoCheckLog);
             ToolTipBox.SetToolTip(chkNewMenus, AppString.Tip.NewMenus);
+            ToolTipBox.SetToolTip(chkClassicMenu, AppString.Tip.ClassicMenu);
             ToolTipBox.SetToolTip(btnExportRules, AppString.Tip.ExportRules);
             ToolTipBox.SetToolTip(btnImportRules, AppString.Tip.ImportRules);
             ToolTipBox.SetToolTip(btnUpdate, AppString.Tip.ImmediatelyCheck);
@@ -72,6 +74,7 @@ namespace ContextMenuManager.Controls
             chkHideSysStoreItems.CheckChanged += () => AppConfig.HideSysStoreItems = chkHideSysStoreItems.Checked;
             chkAutoCheck.CheckChanged += () => ChangeAutoCheck();
             chkNewMenus.CheckChanged += () => NewMenus.IsNotifyEnabled = chkNewMenus.Checked;
+            chkClassicMenu.CheckChanged += () => ChangeClassicMenu();
             btnExportRules.Click += (sender, e) => ExportRules();
             btnImportRules.Click += (sender, e) => ImportRules();
             btnAutoCheckLog.MouseDown += (sender, e) => OpenAutoCheckLog();
@@ -103,6 +106,13 @@ namespace ContextMenuManager.Controls
             Text = AppString.Other.NewMenus
         };
         readonly MyCheckBox chkNewMenus = new MyCheckBox();
+
+        readonly MyListItem mliClassicMenu = new MyListItem
+        {
+            Text = AppString.Other.ClassicMenu,
+            Visible = ClassicMenu.IsSupported
+        };
+        readonly MyCheckBox chkClassicMenu = new MyCheckBox();
 
         readonly MyListItem mliRules = new MyListItem
         {
@@ -188,12 +198,13 @@ namespace ContextMenuManager.Controls
 
         public void LoadItems()
         {
-            this.AddItems(new[] { mliConfigDir, mliAutoCheck, mliNewMenus, mliRules, mliUpdate, mliEngine, mliBackup, mliTopMost, mliProtect, mliShowFilePath,
+            this.AddItems(new[] { mliConfigDir, mliAutoCheck, mliNewMenus, mliRules, mliClassicMenu, mliUpdate, mliEngine, mliBackup, mliTopMost, mliProtect, mliShowFilePath,
                 mliHideDisabledItems, mliHideSysStoreItems, mliOpenMoreRegedit, mliOpenMoreExplorer, mliWinXSortable });
             foreach(MyListItem item in this.Controls) item.HasImage = false;
             cmbConfigDir.SelectedIndex = AppConfig.SaveToAppDir ? 1 : 0;
             chkAutoCheck.SetCheckedSilently(AutoCheck.IsEnabled);
             chkNewMenus.SetCheckedSilently(NewMenus.IsNotifyEnabled);
+            chkClassicMenu.SetCheckedSilently(ClassicMenu.IsEnabled);
             cmbUpdate.SelectedIndex = GetUpdateSelectIndex();
             cmbEngine.SelectedIndex = GetEngineSelectIndex();
             chkBackup.Checked = AppConfig.AutoBackup;
@@ -221,6 +232,17 @@ namespace ContextMenuManager.Controls
             }
             chkAutoCheck.SetCheckedSilently(AutoCheck.IsEnabled);
             this.Cursor = Cursors.Default;
+        }
+
+        private void ChangeClassicMenu()
+        {
+            try
+            {
+                ClassicMenu.IsEnabled = chkClassicMenu.Checked;
+                ExplorerRestarter.Show();
+            }
+            catch(System.Exception e) { AppMessageBox.Show(e.Message); }
+            chkClassicMenu.SetCheckedSilently(ClassicMenu.IsEnabled);
         }
 
         private void ExportRules()
