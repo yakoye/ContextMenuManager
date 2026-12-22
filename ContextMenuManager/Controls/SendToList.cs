@@ -60,6 +60,7 @@ namespace ContextMenuManager.Controls
                     DesktopIni.SetLocalizedFileNames(lnkPath, dlg.ItemText);
                     SendToItem item = new SendToItem(lnkPath);
                     DisableRules.OnItemVisibleChanged(item);//以前删除过同名的项、留着记录的话，去掉记录
+                    NewMenus.MarkSendToCreated(lnkPath);
                     this.InsertItem(item, 2);
                 }
             };

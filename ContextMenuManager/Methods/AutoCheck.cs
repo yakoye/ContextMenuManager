@@ -7,12 +7,13 @@ using System.Linq;
 using System.Security;
 using System.Security.Principal;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 namespace ContextMenuManager.Methods
 {
     /// <summary>
-    /// 不用打开程序的自动检查：计划任务在登录后和每天各跑一次“ContextMenuManager.exe /autocheck”，
+    /// 不用打开程序的自动检查：计划任务在登录后、之后每隔几小时跑一次“ContextMenuManager.exe /autocheck”，
     /// 按 DisableRules 的规则把被其他软件重新打开的菜单项关掉，结果写进日志，没有界面。
     /// 任务用管理员权限运行，所以跑的是复制到 Program Files 里的程序：那里普通权限改不了，
     /// 直接跑“下载”目录里的程序等于让任何软件都能替换它来拿管理员权限；换新版本、删旧版本目录也不影响任务。
@@ -22,6 +23,12 @@ namespace ContextMenuManager.Methods
         public const string Argument = "/autocheck";
         private const string TaskName = "ContextMenuManager AutoCheck";
         private const int MaxLogLines = 500;
+        /// <summary>写在计划任务里的格式版本：没有的是只在每天中午检查的旧任务</summary>
+        private const string TaskVersion = "2";
+
+        /// <summary>可选的检查间隔（小时）</summary>
+        public static readonly int[] Intervals = { 1, 3, 6, 24 };
+        private const int DefaultInterval = 3;
 
         private static readonly string InstallDir = $@"{Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)}\ContextMenuManager";
         private static readonly string InstalledExe = $@"{InstallDir}\ContextMenuManager.exe";
@@ -92,6 +99,9 @@ namespace ContextMenuManager.Methods
             {
                 Directory.CreateDirectory(AppConfig.AppDataDir);
                 List<string> lines = File.Exists(LogPath) ? File.ReadAllLines(LogPath).ToList() : new List<string>();
+                //一天检查好几次，连续的“没有被重新打开的菜单项”只留最后一条，免得把有用的记录挤掉
+                if(text == AppString.Message.AutoCheckNothing && lines.Count > 0 && lines[lines.Count - 1].EndsWith("  " + text))
+                    lines.RemoveAt(lines.Count - 1);
                 lines.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {text}");
                 File.WriteAllLines(LogPath, lines.Skip(Math.Max(0, lines.Count - MaxLogLines)).ToArray(), new UTF8Encoding(true));
             }
@@ -100,14 +110,38 @@ namespace ContextMenuManager.Methods
 
         public static bool IsEnabled => RunSchtasks($"/query /tn \"{TaskName}\"", out _) == 0;
 
+        /// <summary>现在设置的检查间隔（小时），没有开启时为默认值</summary>
+        public static int Interval
+        {
+            get
+            {
+                string xml = GetCurrentTaskXml();
+                if(!IsCurrentVersion(xml)) return DefaultInterval;
+                Match match = Regex.Match(xml, @"<Interval>PT(\d+)H</Interval>");
+                return match.Success ? int.Parse(match.Groups[1].Value) : 24;
+            }
+        }
+
+        /// <summary>计划任务现在的内容，没有开启时为 null</summary>
+        private static string GetCurrentTaskXml()
+            => RunSchtasks($"/query /tn \"{TaskName}\" /xml", out string output) == 0 ? output : null;
+
+        private static bool IsCurrentVersion(string xml) => xml != null && xml.Contains($"<Version>{TaskVersion}</Version>");
+
         /// <summary>复制程序并建立计划任务，失败抛异常</summary>
-        public static void Enable()
+        public static void Enable(int interval)
         {
             CopyProgram();
+            CreateTask(interval);
+        }
+
+        /// <summary>建立计划任务，已有的会替换掉</summary>
+        public static void CreateTask(int interval)
+        {
             string xmlPath = Path.GetTempFileName();
             try
             {
-                File.WriteAllText(xmlPath, GetTaskXml(), Encoding.Unicode);
+                File.WriteAllText(xmlPath, GetTaskXml(interval), Encoding.Unicode);
                 if(RunSchtasks($"/create /f /tn \"{TaskName}\" /xml \"{xmlPath}\"", out string output) != 0)
                     throw new InvalidOperationException(output.Trim());
             }
@@ -134,8 +168,11 @@ namespace ContextMenuManager.Methods
             try
             {
                 if(!File.Exists(InstalledExe) || IsRunningInstalledExe) return;
+                //旧版本建的任务每天只检查一次，换成按间隔检查的
+                string xml = GetCurrentTaskXml();
+                if(xml != null && !IsCurrentVersion(xml)) CreateTask(DefaultInterval);
                 if(File.GetLastWriteTimeUtc(CurrentExe) <= File.GetLastWriteTimeUtc(InstalledExe)) return;
-                if(IsEnabled) CopyProgram();
+                if(xml != null) CopyProgram();
             }
             catch { }
         }
@@ -150,14 +187,18 @@ namespace ContextMenuManager.Methods
             if(File.Exists(CurrentExe + ".config")) File.Copy(CurrentExe + ".config", InstalledExe + ".config", true);
         }
 
-        private static string GetTaskXml()
+        private static string GetTaskXml(int interval)
         {
             string sid;
             using(WindowsIdentity id = WindowsIdentity.GetCurrent()) sid = id.User.Value;
-            //登录后等一分钟，让开机自启的软件先跑完；每天中午一次，错过了（关机、睡眠）就在开机后补上
+            //登录后等一分钟，让开机自启的软件先跑完；之后从零点起每隔几小时一次（每天一次的在中午），错过了（关机、睡眠）就在开机后补上
+            string start = interval < 24 ? "00:00:00" : "12:00:00";
+            string repetition = interval < 24 ? $@"<Repetition><Interval>PT{interval}H</Interval><Duration>P1D</Duration></Repetition>
+      " : "";
             return $@"<?xml version=""1.0"" encoding=""UTF-16""?>
 <Task version=""1.2"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">
   <RegistrationInfo>
+    <Version>{TaskVersion}</Version>
     <Description>{SecurityElement.Escape(AppString.Tip.AutoCheck.Replace("\r\n", " "))}</Description>
   </RegistrationInfo>
   <Triggers>
@@ -167,7 +208,7 @@ namespace ContextMenuManager.Methods
       <Delay>PT1M</Delay>
     </LogonTrigger>
     <CalendarTrigger>
-      <StartBoundary>{DateTime.Today:yyyy-MM-dd}T12:00:00</StartBoundary>
+      {repetition}<StartBoundary>{DateTime.Today:yyyy-MM-dd}T{start}</StartBoundary>
       <Enabled>true</Enabled>
       <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
     </CalendarTrigger>

@@ -37,12 +37,15 @@ namespace ContextMenuManager.Methods
         private sealed class State
         {
             public bool Notify = true;
+            /// <summary>哪个版本的程序记的：1 没有“发送到”的项</summary>
+            public int Version = StateVersion;
             public readonly HashSet<string> Known = new HashSet<string>();
             /// <summary>自动检查时已经弹过通知、用户还没在程序里处理的，不重复弹</summary>
             public readonly HashSet<string> Notified = new HashSet<string>();
         }
 
         private static string StatePath => $@"{AppConfig.AppDataDir}\KnownMenus.xml";
+        private const int StateVersion = 2;
         private static readonly object stateLock = new object();
 
         /// <summary>是否提醒，默认提醒</summary>
@@ -69,6 +72,13 @@ namespace ContextMenuManager.Methods
                 State state = Load();
                 bool firstRun = state == null || state.Known.Count == 0;
                 if(state == null) state = new State();
+                if(state.Version < StateVersion)
+                {
+                    //旧版本没记过“发送到”，把现有的都当成见过的，不能一下子全提示出来
+                    foreach(Item item in items.Where(item => item.Rule.Kind == DisableRules.Kinds.SendTo)) state.Known.Add(item.Key);
+                    state.Version = StateVersion;
+                    Save(state);
+                }
                 List<Item> newItems = items.Where(item => item.Enabled && !state.Known.Contains(item.Key)).ToList();
                 if(firstRun || !state.Notify)
                 {
@@ -136,6 +146,13 @@ namespace ContextMenuManager.Methods
             catch { }
         }
 
+        /// <summary>用户在本程序里新建了“发送到”的项，不算软件新加的</summary>
+        public static void MarkSendToCreated(string filePath)
+        {
+            try { MarkKnown(new[] { GetSendToKey(filePath) }); }
+            catch { }
+        }
+
         /// <summary>用户删除了这些项，并且没有选“再加回来时自动关掉”：忘掉它们，加回来时当成新菜单提醒</summary>
         public static void MarkDeleted(IEnumerable<DisableRules.Rule> rules)
         {
@@ -152,6 +169,7 @@ namespace ContextMenuManager.Methods
                 {
                     string parent = RegistryEx.GetParentPath(rule.Path), name = RegistryEx.GetKeyName(rule.Path);
                     if(rule.Kind == DisableRules.Kinds.ShellVerb) Forget(GetKey("shell", RegistryEx.GetParentPath(parent), name));
+                    else if(rule.Kind == DisableRules.Kinds.SendTo) Forget(GetSendToKey(rule.Path));
                     else if(rule.Kind != DisableRules.Kinds.MoveKey) continue;
                     else if(rule.Guid == Guid.Empty) Forget(GetShellNewKey(rule.Path));
                     //同一位置下还有 CLSID 相同的键没删，忘掉的话会马上把它当成新的
@@ -187,6 +205,8 @@ namespace ContextMenuManager.Methods
         }
 
         private static string GetShellNewKey(string regPath) => GetKey("shellnew", RegistryEx.GetParentPath(regPath), "");
+
+        private static string GetSendToKey(string filePath) => GetKey("sendto", "", Path.GetFileName(filePath));
 
         private static List<Item> Scan()
         {
@@ -224,6 +244,8 @@ namespace ContextMenuManager.Methods
                 }
             }
             catch { }
+            try { ScanSendTo(items); }
+            catch { }
             foreach(PackagedMenu menu in PackagedMenus.GetAll())
             {
                 items.Add(new Item
@@ -237,6 +259,53 @@ namespace ContextMenuManager.Methods
                 });
             }
             return items;
+        }
+
+        private static void ScanSendTo(List<Item> items)
+        {
+            DirectoryInfo dir = new DirectoryInfo(Environment.ExpandEnvironmentVariables(DisableRules.SendToDir));
+            foreach(FileSystemInfo info in dir.GetFileSystemInfos())
+            {
+                if(info.Name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
+                string program = GetSendToProgram(info);
+                if(program == null) continue;
+                DisableRules.Rule rule = DisableRules.CreateSendToRule(info.FullName);
+                items.Add(new Item
+                {
+                    Key = GetSendToKey(info.FullName),
+                    Enabled = (info.Attributes & FileAttributes.Hidden) == 0,
+                    Text = rule.Text,
+                    Place = AppString.SideBar.SendTo,
+                    Program = program,
+                    Rule = rule
+                });
+            }
+        }
+
+        /// <summary>“发送到”的项打开的是哪个程序；Windows 自带的（蓝牙、压缩文件夹、邮件收件人等）返回 null</summary>
+        private static string GetSendToProgram(FileSystemInfo info)
+        {
+            string target = null;
+            if(info.Extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase))
+            {
+                try { using(ShellLink link = new ShellLink(info.FullName)) target = link.TargetPath; }
+                catch { }
+            }
+            else
+            {
+                //.DeskLink、.MAPIMail 等：扩展名对应一个 CLSID，由它的 dll 处理
+                using(RegistryKey key = RegistryEx.GetRegistryKey($@"{RegistryEx.CLASSES_ROOT}\{info.Extension}"))
+                {
+                    string type = info.Extension == "" ? null : key?.GetValue("")?.ToString();
+                    if(type != null && type.StartsWith(@"CLSID\", StringComparison.OrdinalIgnoreCase) && GuidEx.TryParse(type.Substring(6), out Guid guid))
+                        target = GetServerPath(guid);
+                }
+            }
+            if(string.IsNullOrEmpty(target)) return info.FullName;
+            target = Environment.ExpandEnvironmentVariables(target);
+            //注册的 dll 可能只写了文件名（在 System32 里）
+            if(!Path.IsPathRooted(target)) return null;
+            return DisableRules.IsThirdPartyFile(target) ? target : null;
         }
 
         private static HashSet<Guid> GetBlockedGuids()
@@ -419,6 +488,7 @@ namespace ContextMenuManager.Methods
                 XmlDocument doc = new XmlDocument();
                 doc.Load(StatePath);
                 State state = new State { Notify = doc.DocumentElement.GetAttribute("Notify") != "0" };
+                state.Version = int.TryParse(doc.DocumentElement.GetAttribute("Version"), out int version) ? version : 1;
                 foreach(XmlElement xe in doc.DocumentElement.ChildNodes.OfType<XmlElement>())
                 {
                     if(xe.Name == "Known") state.Known.Add(xe.GetAttribute("Key"));
@@ -435,6 +505,7 @@ namespace ContextMenuManager.Methods
             doc.AppendChild(doc.CreateXmlDeclaration("1.0", "utf-8", null));
             doc.AppendChild(doc.CreateComment(" 见过的右键菜单项，不在这里面的会当成新加的菜单提示。删掉本文件会重新记录，不提示。 "));
             XmlElement root = doc.CreateElement("KnownMenus");
+            root.SetAttribute("Version", state.Version.ToString());
             root.SetAttribute("Notify", state.Notify ? "1" : "0");
             doc.AppendChild(root);
             void Append(string name, IEnumerable<string> keys)

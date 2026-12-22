@@ -314,6 +314,7 @@ namespace ContextMenuManager.Methods
             public static string ImmediatelyCheck { get; set; }
             public static string AutoCheck { get; set; }
             public static string AutoCheckLog { get; set; }
+            public static string AutoCheckInterval { get; set; }
             public static string ClassicMenu { get; set; }
             public static string JumpToPage { get; set; }
             public static string NewMenus { get; set; }
@@ -365,6 +366,8 @@ namespace ContextMenuManager.Methods
             public static string AppDir { get; set; }
             public static string AutoBackup { get; set; }
             public static string SetUpdateFrequency { get; set; }
+            public static string EveryNHours { get; set; }
+            public static string OnceADay { get; set; }
             public static string OnceAWeek { get; set; }
             public static string OnceAMonth { get; set; }
             public static string OnceASeason { get; set; }

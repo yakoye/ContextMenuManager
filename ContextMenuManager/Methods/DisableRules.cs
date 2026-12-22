@@ -60,7 +60,7 @@ namespace ContextMenuManager.Methods
         private static string RulesPath => $@"{AppConfig.AppDataDir}\DisabledRules.xml";
         /// <summary>规则文件格式：2 起包含“发送到”的项，更早的文件读进来时把当前隐藏的补上</summary>
         private const int FileVersion = 2;
-        private const string SendToDir = @"%AppData%\Microsoft\Windows\SendTo";
+        public const string SendToDir = @"%AppData%\Microsoft\Windows\SendTo";
         private static List<Rule> rules;
         /// <summary>rules 对应的文件修改时间，文件被另一个进程（自动检查）改过就重新读</summary>
         private static DateTime rulesTime;
@@ -600,6 +600,12 @@ namespace ContextMenuManager.Methods
             return list;
         }
 
+        public static Rule CreateSendToRule(string filePath)
+        {
+            string text = DesktopIni.GetLocalizedFileNames(filePath, true);
+            return CreateSendToRule(filePath, string.IsNullOrEmpty(text) ? System.IO.Path.GetFileNameWithoutExtension(filePath) : text);
+        }
+
         private static Rule CreateSendToRule(string filePath, string text)
             => new Rule { Kind = Kinds.SendTo, Path = $@"{SendToDir}\{System.IO.Path.GetFileName(filePath)}", Text = text };
 
@@ -888,9 +894,7 @@ namespace ContextMenuManager.Methods
                 {
                     if((info.Attributes & FileAttributes.Hidden) == 0) continue;
                     if(info.Name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
-                    string text = DesktopIni.GetLocalizedFileNames(info.FullName, true);
-                    if(string.IsNullOrEmpty(text)) text = System.IO.Path.GetFileNameWithoutExtension(info.Name);
-                    Rule rule = CreateSendToRule(info.FullName, text);
+                    Rule rule = CreateSendToRule(info.FullName);
                     if(!list.Any(r => r.Id == rule.Id)) list.Add(rule);
                 }
             }

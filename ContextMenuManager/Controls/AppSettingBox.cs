@@ -18,7 +18,7 @@ namespace ContextMenuManager.Controls
             mliConfigDir.AddCtrs(new Control[] { cmbConfigDir, btnConfigDir });
             mliBackup.AddCtrs(new Control[] { chkBackup, btnBackupDir });
             mliUpdate.AddCtrs(new Control[] { cmbUpdate, btnUpdate });
-            mliAutoCheck.AddCtrs(new Control[] { chkAutoCheck, btnAutoCheckLog });
+            mliAutoCheck.AddCtrs(new Control[] { chkAutoCheck, cmbAutoCheck, btnAutoCheckLog });
             mliNewMenus.AddCtr(chkNewMenus);
             mliClassicMenu.AddCtr(chkClassicMenu);
             mliRules.AddCtrs(new Control[] { btnImportRules, btnExportRules, btnViewRules });
@@ -33,6 +33,7 @@ namespace ContextMenuManager.Controls
             mliHideSysStoreItems.AddCtr(chkHideSysStoreItems);
 
             ToolTipBox.SetToolTip(chkAutoCheck, AppString.Tip.AutoCheck);
+            ToolTipBox.SetToolTip(cmbAutoCheck, AppString.Tip.AutoCheckInterval);
             ToolTipBox.SetToolTip(btnAutoCheckLog, AppString.Tip.AutoCheckLog);
             ToolTipBox.SetToolTip(chkNewMenus, AppString.Tip.NewMenus);
             ToolTipBox.SetToolTip(chkClassicMenu, AppString.Tip.ClassicMenu);
@@ -50,12 +51,16 @@ namespace ContextMenuManager.Controls
             cmbUpdate.Items.AddRange(new[] { AppString.Other.OnceAWeek, AppString.Other.OnceAMonth,
                 AppString.Other.OnceASeason, AppString.Other.NeverCheck });
 
-            cmbConfigDir.Width = cmbEngine.Width = cmbUpdate.Width = 120.DpiZoom();
-            cmbConfigDir.DropDownStyle = cmbEngine.DropDownStyle = cmbUpdate.DropDownStyle
+            cmbAutoCheck.Items.AddRange(AutoCheck.Intervals.Select(hours => hours < 24
+                ? AppString.Other.EveryNHours.Replace("%n", hours.ToString()) : AppString.Other.OnceADay).ToArray());
+
+            cmbConfigDir.Width = cmbEngine.Width = cmbUpdate.Width = cmbAutoCheck.Width = 120.DpiZoom();
+            cmbConfigDir.DropDownStyle = cmbEngine.DropDownStyle = cmbUpdate.DropDownStyle = cmbAutoCheck.DropDownStyle
                 = ComboBoxStyle.DropDownList;
             cmbConfigDir.AutosizeDropDownWidth();
             cmbEngine.AutosizeDropDownWidth();
             cmbUpdate.AutosizeDropDownWidth();
+            cmbAutoCheck.AutosizeDropDownWidth();
 
             btnUpdate.MouseDown += (sender, e) =>
             {
@@ -81,6 +86,7 @@ namespace ContextMenuManager.Controls
             btnViewRules.Click += (sender, e) => (this.FindForm() as MainForm)?.JumpToRulesPage();
             btnAutoCheckLog.MouseDown += (sender, e) => OpenAutoCheckLog();
             chkShowFilePath.CheckChanged += () => AppConfig.ShowFilePath = chkShowFilePath.Checked;
+            cmbAutoCheck.SelectionChangeCommitted += (sender, e) => { if(chkAutoCheck.Checked) ChangeAutoCheck(); };
             cmbUpdate.SelectionChangeCommitted += (sender, e) => ChangeUpdateFrequency();
             cmbConfigDir.SelectionChangeCommitted += (sender, e) => ChangeConfigDir();
             cmbEngine.SelectionChangeCommitted += (sender, e) => ChangeEngineUrl();
@@ -101,6 +107,7 @@ namespace ContextMenuManager.Controls
             Visible = WinOsVersion.Current >= WinOsVersion.Vista
         };
         readonly MyCheckBox chkAutoCheck = new MyCheckBox();
+        readonly ComboBox cmbAutoCheck = new ComboBox();
         readonly PictureButton btnAutoCheckLog = new PictureButton(AppImage.Open);
 
         readonly MyListItem mliNewMenus = new MyListItem
@@ -206,6 +213,7 @@ namespace ContextMenuManager.Controls
             foreach(MyListItem item in this.Controls) item.HasImage = false;
             cmbConfigDir.SelectedIndex = AppConfig.SaveToAppDir ? 1 : 0;
             chkAutoCheck.SetCheckedSilently(AutoCheck.IsEnabled);
+            SelectAutoCheckInterval();
             chkNewMenus.SetCheckedSilently(NewMenus.IsNotifyEnabled);
             chkClassicMenu.SetCheckedSilently(ClassicMenu.IsEnabled);
             cmbUpdate.SelectedIndex = GetUpdateSelectIndex();
@@ -226,7 +234,7 @@ namespace ContextMenuManager.Controls
             this.Cursor = Cursors.WaitCursor;
             try
             {
-                if(chkAutoCheck.Checked) AutoCheck.Enable();
+                if(chkAutoCheck.Checked) AutoCheck.Enable(AutoCheck.Intervals[cmbAutoCheck.SelectedIndex]);
                 else AutoCheck.Disable();
             }
             catch(System.Exception e)
@@ -234,8 +242,13 @@ namespace ContextMenuManager.Controls
                 AppMessageBox.Show(AppString.Message.AutoCheckFailed + "\r\n" + e.Message);
             }
             chkAutoCheck.SetCheckedSilently(AutoCheck.IsEnabled);
+            //没改成功时选回原来的间隔；关闭时保留选的，再打开时用
+            if(chkAutoCheck.Checked) SelectAutoCheckInterval();
             this.Cursor = Cursors.Default;
         }
+
+        private void SelectAutoCheckInterval()
+            => cmbAutoCheck.SelectedIndex = System.Math.Max(0, System.Array.IndexOf(AutoCheck.Intervals, AutoCheck.Interval));
 
         private void ChangeClassicMenu()
         {
