@@ -21,7 +21,7 @@ namespace ContextMenuManager.Controls
             mliAutoCheck.AddCtrs(new Control[] { chkAutoCheck, btnAutoCheckLog });
             mliNewMenus.AddCtr(chkNewMenus);
             mliClassicMenu.AddCtr(chkClassicMenu);
-            mliRules.AddCtrs(new Control[] { btnImportRules, btnExportRules });
+            mliRules.AddCtrs(new Control[] { btnImportRules, btnExportRules, btnViewRules });
             mliTopMost.AddCtr(chkTopMost);
             mliProtect.AddCtr(chkProtect);
             mliEngine.AddCtr(cmbEngine);
@@ -38,6 +38,7 @@ namespace ContextMenuManager.Controls
             ToolTipBox.SetToolTip(chkClassicMenu, AppString.Tip.ClassicMenu);
             ToolTipBox.SetToolTip(btnExportRules, AppString.Tip.ExportRules);
             ToolTipBox.SetToolTip(btnImportRules, AppString.Tip.ImportRules);
+            ToolTipBox.SetToolTip(btnViewRules, AppString.Tip.ViewRules);
             ToolTipBox.SetToolTip(btnUpdate, AppString.Tip.ImmediatelyCheck);
             ToolTipBox.SetToolTip(cmbConfigDir, AppString.Tip.ConfigPath);
             ToolTipBox.SetToolTip(btnConfigDir, AppString.Menu.FileLocation);
@@ -77,6 +78,7 @@ namespace ContextMenuManager.Controls
             chkClassicMenu.CheckChanged += () => ChangeClassicMenu();
             btnExportRules.Click += (sender, e) => ExportRules();
             btnImportRules.Click += (sender, e) => ImportRules();
+            btnViewRules.Click += (sender, e) => (this.FindForm() as MainForm)?.JumpToRulesPage();
             btnAutoCheckLog.MouseDown += (sender, e) => OpenAutoCheckLog();
             chkShowFilePath.CheckChanged += () => AppConfig.ShowFilePath = chkShowFilePath.Checked;
             cmbUpdate.SelectionChangeCommitted += (sender, e) => ChangeUpdateFrequency();
@@ -119,6 +121,7 @@ namespace ContextMenuManager.Controls
             Text = AppString.Other.DisabledRules
         };
         readonly Button btnExportRules = new Button { Text = AppString.Other.Export, AutoSize = true, Cursor = Cursors.Hand };
+        readonly Button btnViewRules = new Button { Text = AppString.Other.ViewRules, AutoSize = true, Cursor = Cursors.Hand };
         readonly Button btnImportRules = new Button { Text = AppString.Other.Import, AutoSize = true, Cursor = Cursors.Hand };
 
         readonly MyListItem mliBackup = new MyListItem

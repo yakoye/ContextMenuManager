@@ -51,6 +51,9 @@ namespace ContextMenuManager.Methods
             /// <summary>界面上显示的名称，提示时用</summary>
             public string Text { get; set; }
 
+            /// <summary>没能关掉时已经提示过用户，不用每次打开程序都提示</summary>
+            public bool FailNotified { get; set; }
+
             public string Id => $"{Kind}|{Path}|{ValueName}|{(Kind == Kinds.BlockedGuid ? Guid.ToString("B") : "")}".ToLowerInvariant();
         }
 
@@ -66,6 +69,9 @@ namespace ContextMenuManager.Methods
         public static List<string> LastReapplied { get; } = new List<string>();
         /// <summary>没能关掉的项（名称），多半是受安全软件保护、没有写入权限</summary>
         public static List<string> LastFailed { get; } = new List<string>();
+        /// <summary>没能关掉的项里还没提示过用户的（名称）</summary>
+        public static List<string> LastNewFailed { get; } = new List<string>();
+        private static readonly List<Rule> lastFailedRules = new List<Rule>();
         /// <summary>重新关闭的项里有需要重启资源管理器才生效的</summary>
         public static bool NeedRestartExplorer { get; private set; }
 
@@ -122,13 +128,16 @@ namespace ContextMenuManager.Methods
             return true;
         }
 
-        private static void ApplyAll() => Apply(GetRules().ToList(), false);
+        /// <summary>按所有记录检查一遍，把开着的关掉。结果在 LastReapplied、LastFailed、NeedRestartExplorer</summary>
+        public static void ApplyAll() => Apply(GetRules().ToList(), false);
 
         /// <summary>检查这些规则（都已在规则列表里），把开着的关掉</summary>
         private static void Apply(List<Rule> toApply, bool rulesChanged)
         {
             LastReapplied.Clear();
             LastFailed.Clear();
+            LastNewFailed.Clear();
+            lastFailedRules.Clear();
             List<Rule> list = GetRules();
             foreach(Rule rule in toApply)
             {
@@ -144,12 +153,271 @@ namespace ContextMenuManager.Methods
                         ShellList.EnsureOwnerShip(rule.Path, rule.Kind == Kinds.MoveKey);
                         changed = Reapply(rule, list, ref rulesChanged);
                     }
+                    //写入时没报错，也可能没真的关掉（如被安全软件拦下），再看一眼实际状态
+                    if(GetState(rule) == RuleStates.Open) throw new UnauthorizedAccessException();
                     if(changed) LastReapplied.Add(text);
+                    if(rule.FailNotified)
+                    {
+                        rule.FailNotified = false;
+                        rulesChanged = true;
+                    }
                 }
-                catch { LastFailed.Add(text); }
+                catch
+                {
+                    LastFailed.Add(text);
+                    lastFailedRules.Add(rule);
+                    if(!rule.FailNotified) LastNewFailed.Add(text);
+                }
             }
             if(rulesChanged) Save();
         }
+
+        /// <summary>已经告诉用户哪些没能关掉，同样的项下次启动不再提示（关闭记录页里一直能看到）</summary>
+        public static void MarkFailNotified()
+        {
+            if(LastNewFailed.Count == 0) return;
+            foreach(Rule rule in lastFailedRules) rule.FailNotified = true;
+            try { Save(); }
+            catch { }
+        }
+
+        public enum RuleStates
+        {
+            /// <summary>已经关掉</summary>
+            Closed,
+            /// <summary>系统里没有这一项（没安装，或已删除）</summary>
+            NotFound,
+            /// <summary>还开着</summary>
+            Open
+        }
+
+        /// <summary>某条记录对应的菜单现在的状态</summary>
+        public static RuleStates GetState(Rule rule)
+        {
+            switch(rule.Kind)
+            {
+                case Kinds.ShellVerb:
+                    using(RegistryKey key = RegistryEx.GetRegistryKey(rule.Path))
+                    {
+                        if(key == null) return RuleStates.NotFound;
+                        return IsShellVerbClosed(key) ? RuleStates.Closed : RuleStates.Open;
+                    }
+                case Kinds.MoveKey:
+                    if(KeyExists(rule.Path)) return RuleStates.Open;
+                    return KeyExists(rule.DisabledPath) ? RuleStates.Closed : RuleStates.NotFound;
+                case Kinds.RegValue:
+                    using(RegistryKey key = RegistryEx.GetRegistryKey(rule.Path))
+                    {
+                        if(key == null) return RuleStates.NotFound;
+                        if(key.GetValue(rule.ValueName) != null) return RuleStates.Closed;
+                        return IsEmptyApplication(rule.Path, key) ? RuleStates.NotFound : RuleStates.Open;
+                    }
+                case Kinds.SendTo:
+                    string path = Environment.ExpandEnvironmentVariables(rule.Path);
+                    if(!FileOrDirExists(path)) return RuleStates.NotFound;
+                    return (File.GetAttributes(path) & FileAttributes.Hidden) != 0 ? RuleStates.Closed : RuleStates.Open;
+                default:
+                    return IsGuidBlocked(rule.Guid) ? RuleStates.Closed : RuleStates.Open;
+            }
+        }
+
+        /// <summary>Applications\xxx.exe 里没有任何命令：删除“打开方式”项后留下的空壳（如只剩 FriendlyAppName），不会显示在菜单里</summary>
+        private static bool IsEmptyApplication(string path, RegistryKey appKey)
+        {
+            if(!path.StartsWith(RegistryEx.CLASSES_ROOT + @"\Applications\", StringComparison.OrdinalIgnoreCase)) return false;
+            using(RegistryKey shellKey = appKey.OpenSubKey("shell"))
+            {
+                if(shellKey == null) return true;
+                foreach(string name in shellKey.GetSubKeyNames())
+                {
+                    using(RegistryKey cmdKey = shellKey.OpenSubKey($@"{name}\command"))
+                    {
+                        if(cmdKey != null) return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        private static bool IsGuidBlocked(Guid guid)
+            //HKLM、HKCU 任意一处有就是锁定状态
+            => GuidBlockedList.BlockedPaths.Any(path => Registry.GetValue(path, guid.ToString("B"), null) != null);
+
+        private static bool IsShellVerbClosed(RegistryKey key)
+        {
+            if(WinOsVersion.Current >= WinOsVersion.Win10_1703
+                && Convert.ToInt32(key.GetValue("HideBasedOnVelocityId", 0)) == 0x639bc8) return true;
+            if(key.GetValue("LegacyDisable") != null || key.GetValue("ProgrammaticAccessOnly") != null) return true;
+            return WinOsVersion.Current > WinOsVersion.Vista && Convert.ToInt32(key.GetValue("CommandFlags", 0)) % 16 >= 8;
+        }
+
+        public static List<Rule> GetAll() => GetRules().ToList();
+
+        /// <summary>提示里每项一行</summary>
+        public static string ToLines(IEnumerable<string> names) => string.Join("\n", names.Distinct().Select(name => "  · " + name).ToArray());
+
+        /// <summary>菜单出现在哪里：文件、文件夹、新建、发送到……</summary>
+        public static string GetPlace(Rule rule)
+        {
+            switch(rule.Kind)
+            {
+                case Kinds.SendTo: return AppString.SideBar.SendTo;
+                case Kinds.RegValue: return AppString.SideBar.OpenWith;
+                case Kinds.BlockedGuid: return AppString.SideBar.GuidBlocked;
+                case Kinds.ShellVerb: return NewMenus.GetPlaceName(RegistryEx.GetParentPath(RegistryEx.GetParentPath(rule.Path)));
+            }
+            string parent = RegistryEx.GetParentPath(rule.Path), parentName = RegistryEx.GetKeyName(parent);
+            bool isDragDrop = parentName.Equals(ShellExItem.DdhParts[0], StringComparison.OrdinalIgnoreCase);
+            if(!isDragDrop && !parentName.Equals(ShellExItem.CmhParts[0], StringComparison.OrdinalIgnoreCase)) return AppString.SideBar.New;
+            string place = NewMenus.GetPlaceName(RegistryEx.GetParentPath(RegistryEx.GetParentPath(parent)));
+            return isDragDrop ? $"{place} ({AppString.SideBar.DragDrop})" : place;
+        }
+
+        /// <summary>只删记录，菜单现在的状态不变</summary>
+        public static void Remove(Rule rule)
+        {
+            if(GetRules().RemoveAll(r => r.Id == rule.Id) > 0) Save();
+        }
+
+        #region 删除过的项
+
+        /// <summary>
+        /// 删除菜单项之前取它的规则（删掉就读不到 CLSID 了）。没有能用的规则时为空：
+        /// 子菜单项、Win+X 等不记；UWP 菜单删的是整个 CLSID，锁定它不等于“加回来再关”，也不记
+        /// </summary>
+        public static List<Rule> GetDeleteRules(object item)
+        {
+            try
+            {
+                if(item is IChkVisibleItem chkItem) return CreateRules(chkItem)
+                    .Where(rule => rule.Kind != Kinds.BlockedGuid && IsValid(rule)).ToList();
+            }
+            catch { }
+            return new List<Rule>();
+        }
+
+        /// <summary>用户删除了菜单项。keepClosed：记下来，软件以后再加回来时自动关掉；否则删掉原有的记录，加回来时按新菜单提醒</summary>
+        public static void OnItemDeleted(List<Rule> itemRules, bool keepClosed)
+        {
+            try
+            {
+                List<Rule> list = GetRules();
+                foreach(Rule rule in itemRules) list.RemoveAll(r => r.Id == rule.Id);
+                if(!keepClosed)
+                {
+                    Save();
+                    NewMenus.MarkDeleted(itemRules);
+                    return;
+                }
+                list.AddRange(itemRules);
+                //HKCR 是合并视图，删掉 HKCU 那份后 HKLM 里可能还有一份，马上关掉
+                Apply(itemRules, true);
+            }
+            catch { }
+        }
+
+        /// <summary>用户在本程序里新建了菜单项：以前删除过同名的项、留着记录的话，不能把新建的关掉</summary>
+        public static void OnItemCreated(string regPath)
+        {
+            try
+            {
+                List<Rule> list = GetRules();
+                bool changed = list.RemoveAll(rule => regPath.Equals(rule.Path, StringComparison.OrdinalIgnoreCase)) > 0;
+                string parent = RegistryEx.GetParentPath(regPath), name = RegistryEx.GetKeyName(regPath);
+                using(RegistryKey parentKey = RegistryEx.GetRegistryKey(parent))
+                {
+                    Guid guid = parentKey == null ? Guid.Empty : GetHandlerGuid(parentKey, name);
+                    if(guid != Guid.Empty && list.Any(rule => rule.Kind == Kinds.MoveKey && rule.Guid == guid))
+                    {
+                        KeepOpened(list, new Rule { Kind = Kinds.MoveKey, Path = regPath, Guid = guid });
+                        changed = true;
+                    }
+                }
+                if(changed) Save();
+            }
+            catch { }
+        }
+
+        /// <summary>从删除时自动备份的 .reg 文件里找出以前删除过、还没有记录的项</summary>
+        public static List<Rule> ReadDeletedBackups()
+        {
+            List<Rule> list = new List<Rule>();
+            HashSet<string> ids = new HashSet<string>(GetRules().Select(rule => rule.Id));
+            foreach(string dir in GetConfigDirs().Select(dir => $@"{dir}\Backup").Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists))
+            {
+                foreach(string file in Directory.GetFiles(dir, "*.reg", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        Rule rule = ReadBackup(file);
+                        if(rule != null && IsValid(rule) && ids.Add(rule.Id)) list.Add(rule);
+                    }
+                    catch { }
+                }
+            }
+            return list;
+        }
+
+        private static Rule ReadBackup(string file)
+        {
+            const StringComparison cmp = StringComparison.OrdinalIgnoreCase;
+            string path = null, defaultValue = null;
+            foreach(string line in File.ReadAllLines(file))
+            {
+                if(line.StartsWith("["))
+                {
+                    if(path != null) break;//只看第一个键，后面的是它的子项
+                    path = line.Trim().TrimStart('[').TrimEnd(']');
+                }
+                else if(path != null && line.StartsWith("@=\""))
+                    defaultValue = line.Trim().Substring(3).TrimEnd('"').Replace("\\\"", "\"").Replace(@"\\", @"\");
+            }
+            if(path == null || !path.StartsWith(RegistryEx.CLASSES_ROOT + "\\", cmp)) return null;
+            //文件名是“菜单名称 - 时.分.秒.reg”
+            string text = System.Text.RegularExpressions.Regex.Replace(System.IO.Path.GetFileNameWithoutExtension(file), @" - \d+\.\d+\.\d+$", "");
+            string name = RegistryEx.GetKeyName(path), parent = RegistryEx.GetParentPath(path);
+
+            if(ShellNewItem.SnParts.Any(part => name.Equals(part, cmp)))
+                return new Rule { Kind = Kinds.MoveKey, Path = $@"{parent}\{ShellNewItem.SnParts[0]}", DisabledPath = $@"{parent}\{ShellNewItem.SnParts[1]}", Text = text };
+
+            string appsPath = RegistryEx.CLASSES_ROOT + @"\Applications\", commandPath = @"\shell\open\command";
+            if(path.StartsWith(appsPath, cmp))
+            {
+                if(!path.EndsWith(commandPath, cmp)) return null;
+                return new Rule { Kind = Kinds.RegValue, Path = path.Substring(0, path.Length - commandPath.Length), ValueName = OpenWithHandlers.NoOpenWith, Text = text };
+            }
+
+            if(!parent.Contains('\\')) return null;
+            string parentName = RegistryEx.GetKeyName(parent);
+            foreach(string[] parts in new[] { ShellExItem.CmhParts, ShellExItem.DdhParts })
+            {
+                if(!parts.Any(part => parentName.Equals(part, cmp))) continue;
+                string shellExPath = RegistryEx.GetParentPath(parent);
+                if(!GuidEx.TryParse(defaultValue, out Guid guid)) GuidEx.TryParse(name, out guid);
+                return new Rule
+                {
+                    Kind = Kinds.MoveKey,
+                    Path = $@"{shellExPath}\{parts[0]}\{name}",
+                    DisabledPath = $@"{shellExPath}\{parts[1]}\{name}",
+                    Guid = guid,
+                    KeepNames = GetSameGuidNames($@"{shellExPath}\{parts[0]}", guid, name),
+                    Text = text
+                };
+            }
+            //多级菜单的子项（...\shell\父项\shell\子项）不记
+            if(parentName.Equals("shell", cmp) && path.IndexOf(@"\shell\", cmp) == parent.Length - "shell".Length - 1)
+                return new Rule { Kind = Kinds.ShellVerb, Path = path, Text = text };
+            return null;
+        }
+
+        /// <summary>记下这些项，现在开着的马上关掉</summary>
+        public static void AddRules(List<Rule> newRules)
+        {
+            GetRules().AddRange(newRules);
+            Apply(newRules, true);
+        }
+
+        #endregion
 
         #region 批量关闭、导出、导入
 
@@ -181,6 +449,7 @@ namespace ContextMenuManager.Methods
             try { list = Load(path); }
             catch(XmlException e) { throw new FormatException(e.Message, e); }
             if(list.Count == 0) throw new FormatException();
+            foreach(Rule rule in list) rule.FailNotified = false;//那是另一台电脑上提示过的
             return list;
         }
 
@@ -194,14 +463,8 @@ namespace ContextMenuManager.Methods
         /// <summary>把别的电脑导出的记录并进来，并马上关掉对应的项。返回这台电脑上没有对应菜单的条数（先记着，以后装了会自动关）</summary>
         public static int Import(List<Rule> newRules)
         {
-            int notFound = newRules.Count(rule =>
-            {
-                if(rule.Kind == Kinds.BlockedGuid) return false;
-                if(rule.Kind == Kinds.SendTo) return !FileOrDirExists(Environment.ExpandEnvironmentVariables(rule.Path));
-                return !KeyExists(rule.Path) && (rule.DisabledPath == null || !KeyExists(rule.DisabledPath));
-            });
-            GetRules().AddRange(newRules);
-            Apply(newRules, true);
+            int notFound = newRules.Count(rule => GetState(rule) == RuleStates.NotFound);
+            AddRules(newRules);
             return notFound;
         }
 
@@ -365,7 +628,7 @@ namespace ContextMenuManager.Methods
                     {
                         using(RegistryKey key = RegistryEx.GetRegistryKey(rule.Path))
                         {
-                            if(key == null || key.GetValue(rule.ValueName) != null) return false;
+                            if(key == null || key.GetValue(rule.ValueName) != null || IsEmptyApplication(rule.Path, key)) return false;
                         }
                         Registry.SetValue(rule.Path, rule.ValueName, "");
                         return true;
@@ -373,8 +636,7 @@ namespace ContextMenuManager.Methods
                 case Kinds.BlockedGuid:
                     {
                         string name = rule.Guid.ToString("B");
-                        //HKLM、HKCU 任意一处有就是锁定状态，不用补齐另一处
-                        if(GuidBlockedList.BlockedPaths.Any(path => Registry.GetValue(path, name, null) != null)) return false;
+                        if(IsGuidBlocked(rule.Guid)) return false;
                         foreach(string path in GuidBlockedList.BlockedPaths) Registry.SetValue(path, name, "");
                         NeedRestartExplorer = true;
                         return true;
@@ -400,9 +662,7 @@ namespace ContextMenuManager.Methods
             {
                 if(key == null) return false;
                 bool newOs = WinOsVersion.Current >= WinOsVersion.Win10_1703;
-                if(newOs && Convert.ToInt32(key.GetValue("HideBasedOnVelocityId", 0)) == 0x639bc8) return false;
-                if(key.GetValue("LegacyDisable") != null || key.GetValue("ProgrammaticAccessOnly") != null) return false;
-                if(WinOsVersion.Current > WinOsVersion.Vista && Convert.ToInt32(key.GetValue("CommandFlags", 0)) % 16 >= 8) return false;
+                if(IsShellVerbClosed(key)) return false;
                 //用户选了“隐藏时显示为灰色”：只加 HideBasedOnVelocityId
                 if(newOs && key.GetValue("ShowAsDisabledIfHidden") != null)
                 {
@@ -668,10 +928,10 @@ namespace ContextMenuManager.Methods
         #region 读写规则文件
 
         /// <summary>
-        /// 旧版本把规则存在各自的配置目录里：找当前配置目录、AppData 配置目录、和当前程序放在一起的其他版本目录
-        /// （如 ContextMenuManager\v3.3.3.1-xxxxxxx\net48\Config），用最近修改的那份。没有返回 null
+        /// 当前配置目录、AppData 配置目录，以及和当前程序放在一起的其他版本的配置目录
+        /// （如 ContextMenuManager\v3.3.3.1-xxxxxxx\net48\Config）
         /// </summary>
-        private static List<Rule> LoadOldRules()
+        private static List<string> GetConfigDirs()
         {
             List<string> dirs = new List<string> { AppConfig.ConfigDir, AppConfig.AppDataConfigDir };
             try
@@ -688,7 +948,13 @@ namespace ContextMenuManager.Methods
                 }
             }
             catch { }
-            foreach(string path in dirs.Select(dir => $@"{dir}\DisabledRules.xml").Distinct(StringComparer.OrdinalIgnoreCase)
+            return dirs;
+        }
+
+        /// <summary>旧版本把规则存在各自的配置目录里，用最近修改的那份。没有返回 null</summary>
+        private static List<Rule> LoadOldRules()
+        {
+            foreach(string path in GetConfigDirs().Select(dir => $@"{dir}\DisabledRules.xml").Distinct(StringComparer.OrdinalIgnoreCase)
                 .Where(File.Exists).OrderByDescending(path => File.GetLastWriteTimeUtc(path)))
             {
                 try { return Load(path); }
@@ -717,7 +983,8 @@ namespace ContextMenuManager.Methods
                     Path = NullIfEmpty(xe.GetAttribute("Path")),
                     DisabledPath = NullIfEmpty(xe.GetAttribute("DisabledPath")),
                     ValueName = NullIfEmpty(xe.GetAttribute("ValueName")),
-                    Text = NullIfEmpty(xe.GetAttribute("Text"))
+                    Text = NullIfEmpty(xe.GetAttribute("Text")),
+                    FailNotified = xe.GetAttribute("FailNotified") == "1"
                 };
                 if(GuidEx.TryParse(xe.GetAttribute("Guid"), out Guid guid)) rule.Guid = guid;
                 //键名里不会有反斜杠，用它分隔
@@ -788,6 +1055,7 @@ namespace ContextMenuManager.Methods
                 if(rule.ValueName != null) xe.SetAttribute("ValueName", rule.ValueName);
                 if(rule.Guid != Guid.Empty) xe.SetAttribute("Guid", rule.Guid.ToString("B"));
                 if(rule.KeepNames != null) xe.SetAttribute("KeepNames", string.Join("\\", rule.KeepNames.ToArray()));
+                if(rule.FailNotified) xe.SetAttribute("FailNotified", "1");
                 root.AppendChild(xe);
             }
             SaveXml(doc, path);

@@ -30,6 +30,8 @@ namespace ContextMenuManager.Methods
             public string Program { get; set; }
             /// <summary>关掉它用的规则</summary>
             public DisableRules.Rule Rule { get; set; }
+            /// <summary>列出来时是否默认勾选</summary>
+            public bool Checked { get; set; }
         }
 
         private sealed class State
@@ -113,6 +115,7 @@ namespace ContextMenuManager.Methods
         /// <summary>用户自己在本程序里新建了菜单项，不用提示</summary>
         public static void MarkCreated(string regPath)
         {
+            DisableRules.OnItemCreated(regPath);
             try
             {
                 string name = RegistryEx.GetKeyName(regPath);
@@ -131,6 +134,32 @@ namespace ContextMenuManager.Methods
                 }
             }
             catch { }
+        }
+
+        /// <summary>用户删除了这些项，并且没有选“再加回来时自动关掉”：忘掉它们，加回来时当成新菜单提醒</summary>
+        public static void MarkDeleted(IEnumerable<DisableRules.Rule> rules)
+        {
+            lock(stateLock)
+            {
+                State state = Load();
+                if(state == null) return;
+                void Forget(string key)
+                {
+                    state.Known.Remove(key);
+                    state.Notified.Remove(key);
+                }
+                foreach(DisableRules.Rule rule in rules)
+                {
+                    string parent = RegistryEx.GetParentPath(rule.Path), name = RegistryEx.GetKeyName(rule.Path);
+                    if(rule.Kind == DisableRules.Kinds.ShellVerb) Forget(GetKey("shell", RegistryEx.GetParentPath(parent), name));
+                    else if(rule.Kind != DisableRules.Kinds.MoveKey) continue;
+                    else if(rule.Guid == Guid.Empty) Forget(GetShellNewKey(rule.Path));
+                    //同一位置下还有 CLSID 相同的键没删，忘掉的话会马上把它当成新的
+                    else if(rule.KeepNames == null || rule.KeepNames.Count == 0)
+                        Forget(GetKey(RegistryEx.GetKeyName(parent), RegistryEx.GetParentPath(RegistryEx.GetParentPath(parent)), rule.Guid.ToString()));
+                }
+                Save(state);
+            }
         }
 
         /// <summary>取 ShellEx 项的显示文字。GuidInfo 的缓存不能多线程同时用，要在界面线程（或没有界面时）调用</summary>
@@ -355,7 +384,7 @@ namespace ContextMenuManager.Methods
             return null;
         }
 
-        private static string GetPlaceName(string scene)
+        public static string GetPlaceName(string scene)
         {
             switch(scene)
             {

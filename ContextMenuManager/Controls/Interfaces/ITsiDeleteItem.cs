@@ -2,6 +2,7 @@
 using BluePointLilac.Methods;
 using ContextMenuManager.Methods;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Windows.Forms;
 
@@ -25,18 +26,20 @@ namespace ContextMenuManager.Controls.Interfaces
         {
             this.Click += (sender, e) =>
             {
+                //要在删除之前取，删掉就读不到了
+                List<DisableRules.Rule> rules = DisableRules.GetDeleteRules(item);
+                Form owner = (item as Control)?.FindForm();
+                bool keepClosed;
                 if(item is ITsiRegDeleteItem regItem && AppConfig.AutoBackup)
                 {
-                    if(AppMessageBox.Show(AppString.Message.DeleteButCanRestore,
-                     MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                    if(!DeleteItemForm.Confirm(owner, AppString.Message.DeleteButCanRestore, rules.Count > 0, out keepClosed)) return;
                     string date = DateTime.Today.ToString("yyyy-MM-dd");
                     string time = DateTime.Now.ToString("HH.mm.ss");
                     string filePath = $@"{AppConfig.BackupDir}\{date}\{regItem.Text} - {time}.reg";
                     Directory.CreateDirectory(Path.GetDirectoryName(filePath));
                     ExternalProgram.ExportRegistry(regItem.RegPath, filePath);
                 }
-                else if(AppMessageBox.Show(AppString.Message.ConfirmDeletePermanently,
-                     MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                else if(!DeleteItemForm.Confirm(owner, AppString.Message.ConfirmDeletePermanently, rules.Count > 0, out keepClosed)) return;
 
                 MyListItem listItem = (MyListItem)item;
                 MyList list = (MyList)listItem.Parent;
@@ -51,6 +54,7 @@ namespace ContextMenuManager.Controls.Interfaces
                     AppMessageBox.Show(AppString.Message.AuthorityProtection);
                     return;
                 }
+                if(rules.Count > 0) DisableRules.OnItemDeleted(rules, keepClosed);
                 list.Controls.Remove(listItem);
                 list.Controls[index].Focus();
                 listItem.Dispose();

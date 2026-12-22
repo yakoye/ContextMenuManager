@@ -58,7 +58,9 @@ namespace ContextMenuManager.Controls
                         shellLink.Save();
                     }
                     DesktopIni.SetLocalizedFileNames(lnkPath, dlg.ItemText);
-                    this.InsertItem(new SendToItem(lnkPath), 2);
+                    SendToItem item = new SendToItem(lnkPath);
+                    DisableRules.OnItemVisibleChanged(item);//以前删除过同名的项、留着记录的话，去掉记录
+                    this.InsertItem(item, 2);
                 }
             };
         }

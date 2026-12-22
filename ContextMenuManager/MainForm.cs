@@ -57,7 +57,7 @@ namespace ContextMenuManager
         private Control[] MainControls => new Control[]
         {
             shellList, shellNewList, sendToList, openWithList, winXList,
-            enhanceMenusList, detailedEditList, guidBlockedList, iEList,
+            enhanceMenusList, detailedEditList, guidBlockedList, iEList, disabledRulesList,
             appSettingBox, languagesBox, dictionariesBox, aboutMeBox, donateBox, searchList
         }.Concat(sceneLists.Values.Cast<Control>()).Concat(searchOnlyLists.Cast<Control>()).ToArray();
 
@@ -104,6 +104,7 @@ namespace ContextMenuManager
         readonly DetailedEditList detailedEditList = new DetailedEditList();
         readonly GuidBlockedList guidBlockedList = new GuidBlockedList();
         readonly IEList iEList = new IEList();
+        readonly DisabledRulesList disabledRulesList = new DisabledRulesList();
 
         readonly AppSettingBox appSettingBox = new AppSettingBox();
         readonly LanguagesBox languagesBox = new LanguagesBox();
@@ -203,7 +204,9 @@ namespace ContextMenuManager
             AppString.SideBar.CustomRegPath,
             null,
             AppString.SideBar.GuidBlocked,
-            AppString.SideBar.IEMenu
+            AppString.SideBar.IEMenu,
+            null,
+            AppString.SideBar.DisabledRules
         };
         static readonly string[] OtherRuleItemInfos =
         {
@@ -215,7 +218,9 @@ namespace ContextMenuManager
             AppString.StatusBar.CustomRegPath,
             null,
             AppString.StatusBar.GuidBlocked,
-            AppString.StatusBar.IEMenu
+            AppString.StatusBar.IEMenu,
+            null,
+            AppString.StatusBar.DisabledRules
         };
 
         static readonly string[] AboutItems =
@@ -280,6 +285,8 @@ namespace ContextMenuManager
                 SwitchItem();
             }
         }
+
+        public void JumpToRulesPage() => JumpItem(2, 10);
 
         private void AddCachedPages()
         {
@@ -523,13 +530,24 @@ namespace ContextMenuManager
                 .Replace("%author", "yakoye");
         }
 
-        /// <summary>启动时按规则重新关掉了被其他软件打开的菜单项，告诉用户关了哪些</summary>
+        /// <summary>启动时按规则重新关掉了被其他软件打开的菜单项，告诉用户关了哪些、哪些没能关掉（同样的项只提示一次）</summary>
         private void ShowReappliedRules()
         {
-            if(DisableRules.LastReapplied.Count == 0) return;
-            if(DisableRules.NeedRestartExplorer) ExplorerRestarter.Show();
-            string list = string.Join("\n", DisableRules.LastReapplied.Distinct().Select(text => "  · " + text).ToArray());
-            AppMessageBox.Show(AppString.Message.ReappliedDisabledItems.Replace("%s", list), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            string text = "";
+            if(DisableRules.LastReapplied.Count > 0)
+            {
+                if(DisableRules.NeedRestartExplorer) ExplorerRestarter.Show();
+                text = AppString.Message.ReappliedDisabledItems.Replace("%s", DisableRules.ToLines(DisableRules.LastReapplied));
+            }
+            bool hasFailed = DisableRules.LastNewFailed.Count > 0;
+            if(hasFailed)
+            {
+                if(text != "") text += "\n\n";
+                text += AppString.Message.CloseFailed.Replace("%s", DisableRules.ToLines(DisableRules.LastNewFailed))
+                    + "\n\n" + AppString.Message.RetryOnRulesPage;
+                DisableRules.MarkFailNotified();
+            }
+            if(text != "") AppMessageBox.Show(text, MessageBoxButtons.OK, hasFailed ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
         }
 
         private ShellList EnsureSceneLoaded(ShellList.Scenes scene)
@@ -628,7 +646,7 @@ namespace ContextMenuManager
             if(DisableRules.NeedRestartExplorer) ExplorerRestarter.Show();
             ReloadPages();
             if(DisableRules.LastFailed.Count > 0) AppMessageBox.Show(AppString.Message.CloseFailed
-                .Replace("%s", string.Join("\n", DisableRules.LastFailed.Distinct().Select(text => "  · " + text).ToArray())));
+                .Replace("%s", DisableRules.ToLines(DisableRules.LastFailed)));
         }
 
         /// <summary>菜单项在当前页面以外的地方改过，已加载的页面都重新加载</summary>
@@ -824,6 +842,8 @@ namespace ContextMenuManager
                     guidBlockedList.LoadItems(); guidBlockedList.Visible = true; break;
                 case 8:
                     iEList.LoadItems(); iEList.Visible = true; break;
+                case 10:
+                    disabledRulesList.LoadInBatch(disabledRulesList.LoadItems); disabledRulesList.Visible = true; break;
             }
         }
 

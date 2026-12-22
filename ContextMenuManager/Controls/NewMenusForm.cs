@@ -14,11 +14,17 @@ namespace ContextMenuManager.Controls
     /// </summary>
     sealed class NewMenusForm : Form
     {
-        public NewMenusForm(List<NewMenus.Item> items)
+        public NewMenusForm(List<NewMenus.Item> items) : this(items, AppString.Dialog.NewMenusTitle, AppString.Dialog.NewMenusInfo,
+            AppString.Dialog.NewMenusProgram, AppString.Dialog.NewMenusClose, AppString.Dialog.NewMenusKeep) { }
+
+        public NewMenusForm(List<NewMenus.Item> items, string title, string info, string programHeader, string okText, string noText)
         {
             this.SuspendLayout();
             this.Font = SystemFonts.MessageBoxFont;
-            this.Text = AppString.Dialog.NewMenusTitle;
+            this.Text = title;
+            lblInfo.Text = info;
+            btnClose.Text = okText;
+            btnKeep.Text = noText;
             this.ShowIcon = this.ShowInTaskbar = false;
             this.MinimizeBox = this.MaximizeBox = false;
             this.SizeGripStyle = SizeGripStyle.Hide;
@@ -30,7 +36,7 @@ namespace ContextMenuManager.Controls
 
             listView.Columns.Add(AppString.Dialog.NewMenusName, 200.DpiZoom());
             listView.Columns.Add(AppString.Dialog.NewMenusPlace, 190.DpiZoom());
-            listView.Columns.Add(AppString.Dialog.NewMenusProgram, 270.DpiZoom());
+            listView.Columns.Add(programHeader, 270.DpiZoom());
             //同一个菜单常常同时加到文件、文件夹等好几处，合成一行
             foreach(var group in items.GroupBy(item => new { item.Text, item.Program }).OrderBy(g => g.Key.Program).ThenBy(g => g.Key.Text))
             {
@@ -38,6 +44,7 @@ namespace ContextMenuManager.Controls
                 listView.Items.Add(new ListViewItem(new[] { group.Key.Text, places, group.Key.Program ?? "" })
                 {
                     Tag = group.ToList(),
+                    Checked = group.All(item => item.Checked),
                     ToolTipText = $"{group.Key.Text}\r\n{places}\r\n{group.Key.Program}"
                 });
             }
@@ -45,11 +52,13 @@ namespace ContextMenuManager.Controls
             {
                 foreach(ListViewItem item in listView.Items) item.Checked = chkSelectAll.Checked;
             };
-            listView.ItemChecked += (sender, e) =>
+            void UpdateButtons()
             {
                 btnClose.Enabled = listView.CheckedItems.Count > 0;
                 chkSelectAll.Checked = listView.CheckedItems.Count == listView.Items.Count;
-            };
+            }
+            listView.ItemChecked += (sender, e) => UpdateButtons();
+            UpdateButtons();
             this.ResumeLayout();
         }
 
@@ -57,7 +66,7 @@ namespace ContextMenuManager.Controls
         public List<NewMenus.Item> SelectedItems => listView.CheckedItems.Cast<ListViewItem>()
             .SelectMany(item => (List<NewMenus.Item>)item.Tag).ToList();
 
-        readonly Label lblInfo = new Label { AutoSize = false, Text = AppString.Dialog.NewMenusInfo };
+        readonly Label lblInfo = new Label { AutoSize = false };
         readonly ListView listView = new ListView
         {
             View = View.Details,
@@ -67,11 +76,8 @@ namespace ContextMenuManager.Controls
             HeaderStyle = ColumnHeaderStyle.Nonclickable
         };
         readonly CheckBox chkSelectAll = new CheckBox { Text = AppString.Dialog.SelectAll, AutoSize = true, Cursor = Cursors.Hand };
-        readonly Button btnClose = new Button
-        {
-            Text = AppString.Dialog.NewMenusClose, AutoSize = true, Enabled = false, DialogResult = DialogResult.OK
-        };
-        readonly Button btnKeep = new Button { Text = AppString.Dialog.NewMenusKeep, AutoSize = true, DialogResult = DialogResult.No };
+        readonly Button btnClose = new Button { AutoSize = true, Enabled = false, DialogResult = DialogResult.OK };
+        readonly Button btnKeep = new Button { AutoSize = true, DialogResult = DialogResult.No };
 
         protected override void OnLayout(LayoutEventArgs e)
         {

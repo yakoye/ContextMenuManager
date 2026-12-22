@@ -399,6 +399,12 @@
     <Compile Include="Controls\SearchList.cs">
       <SubType>Component</SubType>
     </Compile>
+    <Compile Include="Controls\DeleteItemForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Controls\DisabledRulesList.cs">
+      <SubType>Component</SubType>
+    </Compile>
     <Compile Include="Controls\NewMenusForm.cs">
       <SubType>Form</SubType>
     </Compile>

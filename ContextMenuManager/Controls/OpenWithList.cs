@@ -124,8 +124,10 @@ namespace ContextMenuManager.Controls
                 using(NewOpenWithDialog dlg = new NewOpenWithDialog())
                 {
                     //第 0 项是扩展名选择，第 1 项是新建，第 2 项是应用商店
-                    if(dlg.ShowDialog() == DialogResult.OK)
-                        this.InsertItem(new OpenWithItem(dlg.RegPath), 3);
+                    if(dlg.ShowDialog() != DialogResult.OK) return;
+                    OpenWithItem item = new OpenWithItem(dlg.RegPath);
+                    DisableRules.OnItemVisibleChanged(item);//以前删除过同一个程序、留着记录的话，去掉记录
+                    this.InsertItem(item, 3);
                 }
             };
         }

@@ -77,6 +77,7 @@ namespace ContextMenuManager.Methods
             public static string PublicReferences { get; set; }
             public static string CustomRegPath { get; set; }
             public static string IEMenu { get; set; }
+            public static string DisabledRules { get; set; }
             public static string AppSetting { get; set; }
             public static string AboutApp { get; set; }
             public static string Dictionaries { get; set; }
@@ -116,6 +117,7 @@ namespace ContextMenuManager.Methods
             public static string PublicReferences { get; set; }
             public static string CustomRegPath { get; set; }
             public static string IEMenu { get; set; }
+            public static string DisabledRules { get; set; }
         }
 
         /// <summary>程序内右键菜单</summary>
@@ -221,6 +223,11 @@ namespace ContextMenuManager.Methods
             public static string NewMenusProgram { get; set; }
             public static string NewMenusClose { get; set; }
             public static string NewMenusKeep { get; set; }
+            public static string KeepDeletedClosed { get; set; }
+            public static string DeletedMenusTitle { get; set; }
+            public static string DeletedMenusInfo { get; set; }
+            public static string DeletedMenusState { get; set; }
+            public static string DeletedMenusAdd { get; set; }
             public static string DonateInfo { get; set; }
         }
 
@@ -274,6 +281,9 @@ namespace ContextMenuManager.Methods
             public static string NewMenusFound { get; set; }
             public static string NewMenusOpenApp { get; set; }
             public static string CloseFailed { get; set; }
+            public static string AutoCheckNotClosed { get; set; }
+            public static string RetryOnRulesPage { get; set; }
+            public static string ConfirmRemoveRule { get; set; }
             public static string ExportNoRules { get; set; }
             public static string ExportSucceeded { get; set; }
             public static string ImportNothingNew { get; set; }
@@ -309,6 +319,11 @@ namespace ContextMenuManager.Methods
             public static string NewMenus { get; set; }
             public static string ExportRules { get; set; }
             public static string ImportRules { get; set; }
+            public static string ViewRules { get; set; }
+            public static string KeepDeletedClosed { get; set; }
+            public static string RecheckRules { get; set; }
+            public static string RemoveRule { get; set; }
+            public static string AddDeletedBackups { get; set; }
         }
 
         /// <summary>其他文本</summary>
@@ -371,6 +386,15 @@ namespace ContextMenuManager.Methods
             public static string OpenWithCannotHide { get; set; }
             public static string NewMenus { get; set; }
             public static string DisabledRules { get; set; }
+            public static string ViewRules { get; set; }
+            public static string RulesSummary { get; set; }
+            public static string NoRules { get; set; }
+            public static string RecheckRules { get; set; }
+            public static string DeletedBackups { get; set; }
+            public static string AddDeletedBackups { get; set; }
+            public static string RuleClosed { get; set; }
+            public static string RuleOpen { get; set; }
+            public static string RuleNotFound { get; set; }
             public static string Export { get; set; }
             public static string Import { get; set; }
             public static string RulesFileName { get; set; }

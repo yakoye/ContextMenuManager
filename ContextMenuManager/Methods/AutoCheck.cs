@@ -34,8 +34,10 @@ namespace ContextMenuManager.Methods
             try
             {
                 if(!DisableRules.ApplySilently()) WriteLog(AppString.Message.AutoCheckNoRules);
-                else if(DisableRules.LastReapplied.Count == 0) WriteLog(AppString.Message.AutoCheckNothing);
-                else
+                else if(DisableRules.LastReapplied.Count == 0 && DisableRules.LastFailed.Count == 0) WriteLog(AppString.Message.AutoCheckNothing);
+                if(DisableRules.LastFailed.Count > 0)
+                    WriteLog(AppString.Message.AutoCheckNotClosed.Replace("%s", string.Join("; ", DisableRules.LastFailed.Distinct().ToArray())));
+                if(DisableRules.LastReapplied.Count > 0)
                 {
                     string text = AppString.Message.AutoCheckClosed.Replace("%s", string.Join("; ", DisableRules.LastReapplied.Distinct().ToArray()));
                     if(DisableRules.NeedRestartExplorer) text += AppString.Message.AutoCheckNeedRestart;
