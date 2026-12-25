@@ -10,11 +10,11 @@ namespace BluePointLilac.Controls
         public MySideBar()
         {
             this.Dock = DockStyle.Left;
-            this.ItemHeight = 30.DpiZoom();
+            this.ItemHeight = MaxItemHeight;
             this.Font = SystemFonts.MenuFont;
             this.Font = new Font(this.Font.FontFamily, this.Font.Size + 1F);
-            this.ForeColor = Color.FromArgb(80, 80, 80);
-            this.BackColor = Color.FromArgb(245, 245, 245);
+            this.ForeColor = Theme.Text;
+            this.BackColor = Theme.Bar;
             this.BackgroundImageLayout = ImageLayout.None;
             this.Controls.AddRange(new Control[] { LblSeparator, PnlSelected, PnlHovered });
             PnlHovered.Paint += PaintItem;
@@ -36,18 +36,21 @@ namespace BluePointLilac.Controls
                     this.Width = maxWidth + 2 * HorizontalSpace;
                 }
                 PnlHovered.Width = PnlSelected.Width = this.Width;
+                ItemHeight = GetFitItemHeight();
                 PaintItems();
                 SelectedIndex = -1;
             }
         }
 
+        private static readonly int MaxItemHeight = 31.DpiZoom();
+        private static readonly int MinItemHeight = 24.DpiZoom();
         private int itemHeight;
         public int ItemHeight
         {
             get => itemHeight;
             set => PnlHovered.Height = PnlSelected.Height = itemHeight = value;
         }//项上下边缘距离
-        public int TopSpace { get; set; } = 2.DpiZoom();//第一项顶部与上边缘的距离
+        public int TopSpace { get; set; } = 6.DpiZoom();//第一项顶部与上边缘的距离
         public int HorizontalSpace { get; set; } = 20.DpiZoom();//项文字与项左右边缘距离
         private float VerticalSpace => (itemHeight - TextHeight) * 0.5F;//项文字与项上下边缘距离
         private int TextHeight => TextRenderer.MeasureText(" ", Font).Height;//项文字高度
@@ -58,16 +61,6 @@ namespace BluePointLilac.Controls
             get => LblSeparator.BackColor;
             set => LblSeparator.BackColor = value;
         }//分隔线颜色
-        public Color SelectedBackColor
-        {
-            get => PnlSelected.BackColor;
-            set => PnlSelected.BackColor = value;
-        }
-        public Color HoveredBackColor
-        {
-            get => PnlHovered.BackColor;
-            set => PnlHovered.BackColor = value;
-        }
         public Color SelectedForeColor
         {
             get => PnlSelected.ForeColor;
@@ -81,22 +74,42 @@ namespace BluePointLilac.Controls
 
         readonly Panel PnlSelected = new Panel
         {
-            BackColor = Color.FromArgb(40, 140, 210),
-            ForeColor = Color.White,
+            BackColor = Theme.Bar,
+            ForeColor = Theme.Accent,
             Enabled = false
         };
         readonly Panel PnlHovered = new Panel
         {
-            BackColor = Color.FromArgb(80, 180, 250),
-            ForeColor = Color.White,
+            BackColor = Theme.Bar,
+            ForeColor = Theme.Text,
             Enabled = false
         };
         readonly Label LblSeparator = new Label
         {
-            BackColor = Color.FromArgb(220, 220, 220),
+            BackColor = Theme.Border,
             Dock = DockStyle.Right,
             Width = 1,
         };
+
+        /// <summary>窗口较矮、放不下所有项时把每项的高度缩小一些</summary>
+        private int GetFitItemHeight()
+        {
+            if(itemNames == null || itemNames.Length == 0 || this.ClientSize.Height <= 0) return MaxItemHeight;
+            int height = (this.ClientSize.Height - TopSpace - 2) / itemNames.Length;
+            return Math.Max(MinItemHeight, Math.Min(MaxItemHeight, height));
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if(itemNames == null) return;
+            int height = GetFitItemHeight();
+            if(height == ItemHeight) return;
+            ItemHeight = height;
+            PaintItems();
+            RefreshItem(PnlSelected, SelectedIndex);
+            RefreshItem(PnlHovered, -1);
+        }
 
         /// <summary>获取项目宽度</summary>
         public int GetItemWidth(string str)
@@ -142,6 +155,12 @@ namespace BluePointLilac.Controls
         private void PaintItem(object sender, PaintEventArgs e)
         {
             Control ctr = (Control)sender;
+            bool isSelected = ctr == PnlSelected;
+            float space = 5F.DpiZoom(), barHeight = 16F.DpiZoom();
+            e.Graphics.FillRoundedRect(isSelected ? Theme.AccentBack : Theme.BarHover,
+                new RectangleF(space, 1, ctr.Width - 2 * space - 1, ctr.Height - 3), 5F.DpiZoom());
+            if(isSelected) e.Graphics.FillRoundedRect(Theme.Accent,
+                new RectangleF(space, (ctr.Height - barHeight) / 2, 3F.DpiZoom(), barHeight), 1.5F.DpiZoom());
             e.Graphics.DrawString(ctr.Text, Font,
                 new SolidBrush(ctr.ForeColor),
                 new PointF(HorizontalSpace, VerticalSpace));
@@ -192,9 +211,10 @@ namespace BluePointLilac.Controls
             set
             {
                 if(selectIndex == value) return;
-                HoveredIndex = value;
-                RefreshItem(PnlSelected, value);
                 selectIndex = value;
+                HoveredIndex = value;
+                RefreshItem(PnlHovered, -1);//选中的项不再叠加鼠标经过的样子
+                RefreshItem(PnlSelected, value);
                 SelectIndexChanged?.Invoke(this, null);
             }
         }
@@ -206,7 +226,7 @@ namespace BluePointLilac.Controls
             set
             {
                 if(hoverIndex == value) return;
-                RefreshItem(PnlHovered, value);
+                RefreshItem(PnlHovered, value == SelectedIndex ? -1 : value);
                 hoverIndex = value;
                 HoverIndexChanged?.Invoke(this, null);
             }

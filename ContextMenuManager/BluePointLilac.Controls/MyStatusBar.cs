@@ -13,11 +13,11 @@ namespace BluePointLilac.Controls
         public MyStatusBar()
         {
             this.Text = DefaultText;
-            this.Height = 30.DpiZoom();
+            this.Height = 28.DpiZoom();
             this.Dock = DockStyle.Bottom;
             this.Font = SystemFonts.StatusFont;
-            this.BackColor = Color.FromArgb(70, 130, 200);
-            this.ForeColor = Color.White;
+            this.BackColor = Theme.Bar;
+            this.ForeColor = Theme.SubText;
         }
 
         [Browsable(true), EditorBrowsable(EditorBrowsableState.Always)]
@@ -38,6 +38,7 @@ namespace BluePointLilac.Controls
                         int top = (this.Height - size.Height) / 2;
                         e.Graphics.Clear(this.BackColor);
                         e.Graphics.DrawString(txt, this.Font, brush, left, top);
+                        using(Pen pen = new Pen(Theme.Border)) e.Graphics.DrawLine(pen, 0, 0, this.Width, 0);
                         break;
                     }
                 }

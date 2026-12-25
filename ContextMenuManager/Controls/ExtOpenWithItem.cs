@@ -5,7 +5,6 @@ using ContextMenuManager.Methods;
 using System;
 using System.Drawing;
 using System.IO;
-using System.Linq;
 using System.Windows.Forms;
 
 namespace ContextMenuManager.Controls
@@ -74,7 +73,7 @@ namespace ContextMenuManager.Controls
             TsiResetName.Click += (sender, e) =>
             {
                 OpenWithHandlers.ResetName(Handler);
-                (this.Parent as OpenWithList)?.RefreshExtensionNames();
+                (this.Parent as OpenWithList)?.RefreshNames();
             };
             //关不掉的项不给开关，免得显示成“关”却什么都没改
             ChkVisible.Visible = CanHide;
@@ -95,12 +94,10 @@ namespace ContextMenuManager.Controls
                     return;
                 }
                 if(name == Handler.Name) return;
-                OpenWithList list = this.Parent as OpenWithList;
-                var others = list?.Controls.OfType<ExtOpenWithItem>().Select(item => item.Handler).ToList()
-                    ?? new System.Collections.Generic.List<OpenWithHandler>();
-                OpenWithHandlers.Rename(Handler, others, name);
-                if(list != null) list.RefreshExtensionNames();
-                else { Handler.Name = name; UpdateText(); }
+                OpenWithHandlers.Rename(Handler, name);
+                Handler.Name = name;
+                UpdateText();
+                (this.Parent as OpenWithList)?.RefreshNames();
             }
         }
 

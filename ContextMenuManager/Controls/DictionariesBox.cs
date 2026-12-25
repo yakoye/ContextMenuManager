@@ -115,7 +115,7 @@ namespace ContextMenuManager.Controls
 
         public void LoadText()
         {
-            int index = this.SelectedIndex;
+            int index = Math.Max(0, this.SelectedIndex);//还没显示过时是 -1，显示后选中第一页
             if(boxs[index].Text.Length > 0) return;
             Action<string> action = null;
             switch(index)

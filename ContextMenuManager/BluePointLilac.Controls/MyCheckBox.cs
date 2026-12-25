@@ -80,47 +80,22 @@ namespace BluePointLilac.Controls
 
         private static Image DrawImage(bool value)
         {
-            int w = 80.DpiZoom();
-            int r1 = 16.DpiZoom();
-            float r2 = 13F.DpiZoom();
-            int d1 = r1 * 2;
-            float d2 = r2 * 2;
-            float a = r1 - r2;
-            Bitmap bitmap = new Bitmap(w, d1);
+            int w = 44.DpiZoom(), h = 22.DpiZoom();
+            float line = 1.2F.DpiZoom(), knob = (value ? 14F : 12F).DpiZoom(), space = (h - knob) / 2;
+            Bitmap bitmap = new Bitmap(w, h);
             using(Graphics g = Graphics.FromImage(bitmap))
             {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.CompositingQuality = CompositingQuality.HighQuality;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.SmoothingMode = SmoothingMode.HighQuality;
-                using(GraphicsPath path = new GraphicsPath())
+                RectangleF rect = new RectangleF(line / 2, line / 2, w - line, h - line);
+                using(GraphicsPath path = Theme.RoundedRect(rect, h / 2F))
+                using(Brush back = new SolidBrush(value ? Theme.Accent : Color.White))
+                using(Pen border = new Pen(value ? Theme.Accent : Theme.ControlBorder, line))
+                using(Brush front = new SolidBrush(value ? Color.White : Theme.SubText))
                 {
-                    path.AddArc(new RectangleF(0, 0, d1, d1), 90, 180);
-                    path.AddLine(new PointF(r1, 0), new PointF(w - r1, 0));
-                    path.AddArc(new RectangleF(w - d1, 0, d1, d1), -90, 180);
-                    path.AddLine(new PointF(w - r1, d1), new PointF(r1, d1));
-                    Color color = value ? Color.FromArgb(0, 138, 217) : Color.FromArgb(130, 136, 144);
-                    using(Brush brush = new SolidBrush(color))
-                    {
-                        g.FillPath(brush, path);
-                    }
-                }
-                using(GraphicsPath path = new GraphicsPath())
-                {
-                    path.AddArc(new RectangleF(a, a, d2, d2), 90, 180);
-                    path.AddLine(new PointF(r1, a), new PointF(w - r1, a));
-                    path.AddArc(new RectangleF(w - d2 - a, a, d2, d2), -90, 180);
-                    path.AddLine(new PointF(w - r1, d2 + a), new PointF(r1, d2 + a));
-                    Color color = value ? Color.FromArgb(0, 162, 255) : Color.FromArgb(153, 160, 169);
-                    using(Brush brush = new SolidBrush(color))
-                    {
-                        g.FillPath(brush, path);
-                    }
-                }
-                using(GraphicsPath path = new GraphicsPath())
-                {
-                    path.AddEllipse(new RectangleF(value ? (w - d2 - a) : a, a, d2, d2));
-                    g.FillPath(Brushes.White, path);
+                    g.FillPath(back, path);
+                    g.DrawPath(border, path);
+                    g.FillEllipse(front, value ? w - space - knob : space, space, knob, knob);
                 }
             }
             return bitmap;

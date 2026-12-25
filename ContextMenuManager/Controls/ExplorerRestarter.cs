@@ -38,7 +38,7 @@ namespace ContextMenuManager.Controls
             }
         }
 
-        private readonly PictureButton BtnRestart = new PictureButton(AppImage.RestartExplorer);
+        private readonly PictureButton BtnRestart = new PictureButton(AppImage.Refresh);
 
         private static Action ShowHandler;
         private static Action HideHandler;

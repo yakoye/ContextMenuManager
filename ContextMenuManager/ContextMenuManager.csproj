@@ -373,6 +373,8 @@
     <Compile Include="Controls\ShellSubMenuDialog.cs">
       <SubType>Component</SubType>
     </Compile>
+    <Compile Include="BluePointLilac.Controls\Theme.cs" />
+    <Compile Include="BluePointLilac.Controls\Glyph.cs" />
     <Compile Include="BluePointLilac.Controls\PictureButton.cs">
       <SubType>Component</SubType>
     </Compile>
@@ -438,13 +440,6 @@
     <None Include="Properties\Resources\ShellNew\0.zip" />
     <None Include="Properties\Resources\Texts\AppLanguageDic.ini" />
     <None Include="Properties\Resources\Texts\GuidInfosDic.ini" />
-    <Content Include="Properties\Resources\Images\CheckUpdate.png" />
-    <Content Include="Properties\Resources\Images\DownLoad.png" />
-    <Content Include="Properties\Resources\Images\Enhance.png" />
-    <Content Include="Properties\Resources\Images\Jump.png" />
-    <Content Include="Properties\Resources\Images\Translate.png" />
-    <Content Include="Properties\Resources\Images\User.png" />
-    <Content Include="Properties\Resources\Images\Web.png" />
     <Content Include="Properties\Resources\ShellNew\0.c" />
     <Content Include="Properties\Resources\ShellNew\0.html" />
     <Content Include="Properties\Resources\ShellNew\0.xml" />
@@ -474,24 +469,7 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="Properties\AppIcon.ico" />
-    <Content Include="Properties\Resources\Images\Custom.png" />
-    <Content Include="Properties\Resources\Images\NewFolder.png" />
-    <Content Include="Properties\Resources\Images\Refresh.png" />
     <Content Include="Properties\Resources\Texts\EnhanceMenusDic.xml" />
-    <Content Include="Properties\Resources\Images\About.png" />
-    <Content Include="Properties\Resources\Images\Add.png" />
-    <Content Include="Properties\Resources\Images\AddExisting.png" />
-    <Content Include="Properties\Resources\Images\AddSeparator.png" />
-    <Content Include="Properties\Resources\Images\Delete.png" />
-    <Content Include="Properties\Resources\Images\Home.png" />
-    <Content Include="Properties\Resources\Images\MicrosoftStore.png" />
-    <Content Include="Properties\Resources\Images\NewItem.png" />
-    <Content Include="Properties\Resources\Images\Open.png" />
-    <Content Include="Properties\Resources\Images\Setting.png" />
-    <Content Include="Properties\Resources\Images\Star.png" />
-    <Content Include="Properties\Resources\Images\SubItems.png" />
-    <Content Include="Properties\Resources\Images\Type.png" />
-    <Content Include="Properties\Resources\Images\Up.png" />
     <Content Include="Properties\Resources\Images\Donate.png" />
     <Content Include="Properties\Resources\Texts\DetailedEditDic.xml" />
   </ItemGroup>

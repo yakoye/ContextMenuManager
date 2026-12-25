@@ -9,10 +9,10 @@ namespace BluePointLilac.Controls
     {
         public MyToolBar()
         {
-            this.Height = 80.DpiZoom();
+            this.Height = 72.DpiZoom();
             this.Dock = DockStyle.Top;
             this.DoubleBuffered = true;
-            this.BackColor = Color.FromArgb(85, 145, 215);
+            this.BackColor = Theme.Bar;
         }
 
         private MyToolBarButton selectedButton;
@@ -24,13 +24,13 @@ namespace BluePointLilac.Controls
                 if(selectedButton == value) return;
                 if(selectedButton != null)
                 {
-                    selectedButton.Opacity = 0;
+                    selectedButton.IsSelected = false;
                     selectedButton.Cursor = Cursors.Hand;
                 }
                 selectedButton = value;
                 if(selectedButton != null)
                 {
-                    selectedButton.Opacity = 0.4F;
+                    selectedButton.IsSelected = true;
                     selectedButton.Cursor = Cursors.Default;
                 }
                 SelectedButtonChanged?.Invoke(this, null);
@@ -57,86 +57,84 @@ namespace BluePointLilac.Controls
         {
             this.SuspendLayout();
             button.Parent = this;
-            button.Margin = new Padding(12, 4, 0, 0).DpiZoom();
+            button.Margin = new Padding(8, 6, 0, 0).DpiZoom();
             button.MouseDown += (sender, e) =>
             {
                 if(e.Button == MouseButtons.Left && button.CanBeSelected) SelectedButton = button;
             };
-            button.MouseEnter += (sender, e) =>
-            {
-                if(button != SelectedButton) button.Opacity = 0.2F;
-            };
-            button.MouseLeave += (sender, e) =>
-            {
-                if(button != SelectedButton) button.Opacity = 0;
-            };
+            button.MouseEnter += (sender, e) => button.IsHovered = true;
+            button.MouseLeave += (sender, e) => button.IsHovered = false;
             this.ResumeLayout();
         }
 
         public void AddButtons(MyToolBarButton[] buttons)
         {
             int maxWidth = 72.DpiZoom();
-            Array.ForEach(buttons, button => maxWidth = Math.Max(maxWidth, TextRenderer.MeasureText(button.Text, button.Font).Width));
+            Array.ForEach(buttons, button => maxWidth = Math.Max(maxWidth, TextRenderer.MeasureText(button.Text, button.Font).Width + 8.DpiZoom()));
             Array.ForEach(buttons, button => { button.Width = maxWidth; AddButton(button); });
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using(Pen pen = new Pen(Theme.Border)) e.Graphics.DrawLine(pen, 0, Height - 1, Width, Height - 1);
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            this.Invalidate();
         }
     }
 
     public sealed class MyToolBarButton : Panel
     {
-        public MyToolBarButton(Image image, string text)
+        private static readonly int GlyphSize = 26.DpiZoom();
+
+        public MyToolBarButton(Glyph glyph, string text)
         {
-            this.SuspendLayout();
+            this.glyph = glyph;
+            this.text = text;
             this.DoubleBuffered = true;
             this.Cursor = Cursors.Hand;
-            this.Size = new Size(72, 72).DpiZoom();
-            this.Controls.AddRange(new Control[] { picImage, lblText });
-            lblText.Resize += (sender, e) => this.OnResize(null);
-            picImage.Top = 6.DpiZoom();
-            lblText.Top = 52.DpiZoom();
-            lblText.SetEnabled(false);
-            this.Image = image;
-            this.Text = text;
-            this.ResumeLayout();
+            this.Font = SystemFonts.MenuFont;
+            this.Size = new Size(72, 60).DpiZoom();
         }
 
-        readonly PictureBox picImage = new PictureBox
-        {
-            SizeMode = PictureBoxSizeMode.StretchImage,
-            Size = new Size(40, 40).DpiZoom(),
-            BackColor = Color.Transparent,
-            Enabled = false
-        };
+        private readonly Glyph glyph;
 
-        readonly Label lblText = new Label
-        {
-            BackColor = Color.Transparent,
-            Font = SystemFonts.MenuFont,
-            ForeColor = Color.White,
-            AutoSize = true,
-        };
-
-        public Image Image
-        {
-            get => picImage.Image;
-            set => picImage.Image = value;
-        }
+        private string text;
         public new string Text
         {
-            get => lblText.Text;
-            set => lblText.Text = value;
+            get => text;
+            set { text = value; this.Invalidate(); }
         }
-        public float Opacity
+
+        private bool isSelected;
+        public bool IsSelected
         {
-            get => BackColor.A / 255;
-            set => BackColor = Color.FromArgb((int)(value * 255), Color.White);
+            get => isSelected;
+            set { isSelected = value; this.Invalidate(); }
         }
+
+        private bool isHovered;
+        public bool IsHovered
+        {
+            get => isHovered;
+            set { isHovered = value; this.Invalidate(); }
+        }
+
         public bool CanBeSelected { get; set; } = true;
 
-        protected override void OnResize(EventArgs e)
+        protected override void OnPaint(PaintEventArgs e)
         {
-            base.OnResize(e);
-            lblText.Left = (this.Width - lblText.Width) / 2;
-            picImage.Left = (this.Width - picImage.Width) / 2;
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            if(IsSelected || IsHovered)
+                g.FillRoundedRect(IsSelected ? Theme.AccentBack : Theme.BarHover, new RectangleF(0, 0, Width - 1, Height - 1), 6F.DpiZoom());
+            g.DrawImageUnscaled(glyph.GetImage(GlyphSize, GlyphSize, IsSelected ? Theme.Accent : Theme.SubText), (Width - GlyphSize) / 2, 7.DpiZoom());
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 35.DpiZoom(), Width, 22.DpiZoom()), IsSelected ? Theme.Accent : Theme.Text,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
     }
 }

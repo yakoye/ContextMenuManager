@@ -1,37 +1,57 @@
-﻿using System;
+﻿using BluePointLilac.Methods;
+using System;
 using System.Drawing;
 using System.Windows.Forms;
 
 namespace BluePointLilac.Controls
 {
+    /// <summary>图标按钮：平时灰色，鼠标经过时变成主题色并显示圆角底色</summary>
     public class PictureButton : PictureBox
     {
-        public PictureButton(Image image)
+        private static readonly int BoxSize = 32.DpiZoom();
+        private static readonly int GlyphSize = 20.DpiZoom();
+
+        public PictureButton(Glyph glyph)
         {
-            this.BaseImage = image;
             this.SizeMode = PictureBoxSizeMode.AutoSize;
             this.Cursor = Cursors.Hand;
+            this.Glyph = glyph;
         }
 
-        private Image baseImage;
-        public Image BaseImage
+        private bool isHovered;
+
+        private Glyph glyph;
+        public Glyph Glyph
         {
-            get => baseImage;
-            set
-            {
-                baseImage = value;
-                this.Image = ToolStripRenderer.CreateDisabledImage(value);
-            }
+            get => glyph;
+            set { glyph = value; UpdateImage(); }
+        }
+
+        private Color hoverColor = Theme.Accent;
+        /// <summary>鼠标经过时的颜色</summary>
+        public Color HoverColor
+        {
+            get => hoverColor;
+            set { hoverColor = value; UpdateImage(); }
+        }
+
+        private void UpdateImage()
+        {
+            this.Image = isHovered ? glyph.GetImage(GlyphSize, BoxSize, HoverColor, Color.FromArgb(28, HoverColor))
+                : glyph.GetImage(GlyphSize, BoxSize, Theme.SubText);
         }
 
         protected override void OnMouseEnter(EventArgs e)
         {
-            base.OnMouseEnter(e); this.Image = BaseImage;
+            base.OnMouseEnter(e);
+            isHovered = true;
+            UpdateImage();
         }
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
-            this.Image = ToolStripRenderer.CreateDisabledImage(BaseImage);
+            isHovered = false;
+            UpdateImage();
         }
         protected override void OnMouseDown(MouseEventArgs e)
         {

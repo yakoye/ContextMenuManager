@@ -14,6 +14,7 @@ namespace ContextMenuManager.Controls.Interfaces
     {
         public DeleteButton(IBtnDeleteItem item) : base(AppImage.Delete)
         {
+            this.HoverColor = Theme.Danger;
             MyListItem listItem = (MyListItem)item;
             listItem.AddCtr(this);
             this.MouseDown += (sender, e) =>

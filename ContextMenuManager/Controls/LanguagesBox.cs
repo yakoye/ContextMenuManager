@@ -25,7 +25,7 @@ namespace ContextMenuManager.Controls
             this.VisibleChanged += (sender, e) => this.SetEnabled(this.Visible);
             cmbLanguages.SelectionChangeCommitted += (sender, e) => ChangeLanguage();
             btnOpenDir.MouseDown += (sender, e) => ExternalProgram.OpenDirectory(AppConfig.LangsDir);
-            lblThank.MouseEnter += (sender, e) => lblThank.ForeColor = Color.FromArgb(0, 162, 255);
+            lblThank.MouseEnter += (sender, e) => lblThank.ForeColor = Theme.Accent;
             lblThank.MouseLeave += (sender, e) => lblThank.ForeColor = Color.DimGray;
             btnDownLoad.MouseDown += (sender, e) =>
             {
@@ -85,8 +85,10 @@ namespace ContextMenuManager.Controls
             int a = 20.DpiZoom();
             pnlTranslators.Width = this.ClientSize.Width - 2 * a;
             pnlTranslators.Height = this.ClientSize.Height - pnlTranslators.Top - a;
-            cmbLanguages.Margin = pnlTranslators.Margin = lblThank.Margin = btnOpenDir.Margin
-                = btnDownLoad.Margin = btnTranslate.Margin = new Padding(a, a, 0, 0);
+            cmbLanguages.Margin = pnlTranslators.Margin = lblThank.Margin = new Padding(a, a, 0, 0);
+            //按钮比下拉框高，往上挪一点，和下拉框居中对齐
+            btnOpenDir.Margin = btnDownLoad.Margin = btnTranslate.Margin
+                = new Padding(8.DpiZoom(), a - (btnOpenDir.Height - cmbLanguages.Height) / 2, 0, 0);
         }
 
         public void LoadLanguages()

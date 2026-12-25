@@ -134,6 +134,9 @@ namespace ContextMenuManager.Methods
         //改名时把原来的值存到“值名.ContextMenuManagerOriginal”（原来没有就存空串），还原时放回去
         private const string FriendlyAppName = "FriendlyAppName";
         private const string OriginalNameSuffix = ".ContextMenuManagerOriginal";
+        //改 Applications\xxx.exe 的名称时，同名的其他程序要把自己的名称固定住，免得跟着变；固定的名称另存一份，
+        //用来区分是用户改的还是程序固定的
+        private const string PinnedNameSuffix = ".ContextMenuManagerPinned";
         private const string MuiCachePath = @"HKEY_CURRENT_USER\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache";
 
         private sealed class NameTarget
@@ -141,24 +144,28 @@ namespace ContextMenuManager.Methods
             public string KeyPath;
             public string ValueName;
             public string BackupName => ValueName + OriginalNameSuffix;
+            public string PinnedName => ValueName + PinnedNameSuffix;
         }
 
         private static bool IsApplicationsKey(string keyPath)
             => keyPath.IndexOf(@"\Applications\", StringComparison.OrdinalIgnoreCase) >= 0;
 
-        /// <summary>改这一项的名称要写到哪里；返回 null 表示不支持</summary>
-        private static NameTarget GetNameTarget(OpenWithHandler handler)
+        /// <summary>改这一项的名称要写到哪里（由几个 ProgID 带进来的每个都要改）；为空表示不支持</summary>
+        private static List<NameTarget> GetNameTargets(OpenWithHandler handler)
         {
-            string progId = handler.KeyPaths.Find(path => !IsApplicationsKey(path));
-            if(progId != null)
-            {
-                string verbPath = GetDefaultVerbPath(progId);
-                if(verbPath != null) return new NameTarget { KeyPath = verbPath, ValueName = FriendlyAppName };
-            }
+            List<NameTarget> targets = handler.KeyPaths.Where(path => !IsApplicationsKey(path))
+                .Select(GetProgIdTarget).Where(target => target != null).ToList();
+            if(targets.Count > 0) return targets;
             string appKey = handler.KeyPaths.Find(IsApplicationsKey);
-            if(appKey != null) return new NameTarget { KeyPath = appKey, ValueName = FriendlyAppName };
-            if(handler.ExePath != null) return new NameTarget { KeyPath = MuiCachePath, ValueName = handler.ExePath + "." + FriendlyAppName };
-            return null;
+            if(appKey != null) targets.Add(new NameTarget { KeyPath = appKey, ValueName = FriendlyAppName });
+            else if(handler.ExePath != null) targets.Add(new NameTarget { KeyPath = MuiCachePath, ValueName = handler.ExePath + "." + FriendlyAppName });
+            return targets;
+        }
+
+        private static NameTarget GetProgIdTarget(string progIdPath)
+        {
+            string verbPath = GetDefaultVerbPath(progIdPath);
+            return verbPath == null ? null : new NameTarget { KeyPath = verbPath, ValueName = FriendlyAppName };
         }
 
         /// <summary>ProgID 默认动词（shell 的默认值，没有就用 open 或第一个）的完整路径</summary>
@@ -176,63 +183,137 @@ namespace ContextMenuManager.Methods
             }
         }
 
-        public static bool CanRename(OpenWithHandler handler) => GetNameTarget(handler) != null;
+        public static bool CanRename(OpenWithHandler handler) => GetNameTargets(handler).Count > 0;
 
-        /// <summary>是否被本程序改过名</summary>
-        public static bool IsRenamed(OpenWithHandler handler)
+        /// <summary>是否被用户改过名</summary>
+        public static bool IsRenamed(OpenWithHandler handler) => GetNameTargets(handler).Any(IsRenamed);
+
+        private static bool IsRenamed(NameTarget target)
         {
-            NameTarget target = GetNameTarget(handler);
-            return target != null && Registry.GetValue(target.KeyPath, target.BackupName, null) != null;
+            if(GetValue(target, target.BackupName) == null) return false;
+            string pinned = GetValue(target, target.PinnedName);
+            return pinned == null || pinned != GetValue(target, target.ValueName);
         }
 
-        /// <summary>
-        /// 改名。others 是同一扩展名下的其他项：改 Applications\xxx.exe 会连带改掉同名 exe 的 ProgID 项，
-        /// 所以先把它们当前的名称固定在各自的 ProgID 上，保持不变
-        /// </summary>
-        public static void Rename(OpenWithHandler handler, IEnumerable<OpenWithHandler> others, string newName)
+        /// <summary>改名：只改这一个程序，装在别处的同名程序（如两份 Typora.exe）保持原来的名称</summary>
+        public static void Rename(OpenWithHandler handler, string newName)
         {
-            NameTarget target = GetNameTarget(handler);
-            if(target == null) return;
-            if(target.ValueName == FriendlyAppName && IsApplicationsKey(target.KeyPath) && handler.ExePath != null)
+            foreach(NameTarget target in GetNameTargets(handler))
             {
-                string exeName = Path.GetFileName(handler.ExePath);
-                foreach(OpenWithHandler other in others)
+                if(IsApplicationsKey(target.KeyPath)) RenameApplication(target, handler.ExePath, newName);
+                else SetName(target, newName);
+            }
+            NotifyAssocChanged();
+        }
+
+        /// <summary>改 Applications\xxx.exe 的名称</summary>
+        public static void RenameApplication(string appKeyPath, string exePath, string newName)
+        {
+            RenameApplication(new NameTarget { KeyPath = appKeyPath, ValueName = FriendlyAppName }, exePath, newName);
+            NotifyAssocChanged();
+        }
+
+        private static void RenameApplication(NameTarget target, string exePath, string newName)
+        {
+            string appName = ResourceString.GetDirectString(GetValue(target, target.ValueName));
+            foreach(InstalledProgram program in GetProgramsWithSameName(RegistryEx.GetKeyName(target.KeyPath)))
+            {
+                bool isSelf = PathEquals(program.ExePath, exePath);
+                foreach(NameTarget progId in program.ProgIdPaths.Select(GetProgIdTarget).Where(t => t != null))
                 {
-                    if(other == handler || other.ExePath == null) continue;
-                    if(!Path.GetFileName(other.ExePath).Equals(exeName, StringComparison.OrdinalIgnoreCase)) continue;
-                    NameTarget otherTarget = GetNameTarget(other);
-                    if(otherTarget == null || IsApplicationsKey(otherTarget.KeyPath) || otherTarget.KeyPath == MuiCachePath) continue;
-                    if(Registry.GetValue(otherTarget.KeyPath, FriendlyAppName, null) != null) continue;
-                    SetName(otherTarget, other.Name);
+                    if(isSelf)
+                    {
+                        //以前按扩展名单独改过名的，一起改成新的，不然那些扩展名还显示旧名称
+                        if(IsRenamed(progId)) SetName(progId, newName);
+                    }
+                    else if(GetValue(progId, progId.ValueName) == null)
+                    {
+                        //没有自己的名称，会跟着 Applications\xxx.exe 变：把现在显示的名称固定下来
+                        string name = !string.IsNullOrEmpty(appName) ? appName : GetFileDescription(program.ExePath);
+                        if(name == null) continue;
+                        SetName(progId, name);
+                        Registry.SetValue(progId.KeyPath, progId.PinnedName, name);
+                    }
                 }
             }
             SetName(target, newName);
-            NotifyAssocChanged();
         }
 
         /// <summary>还原成改名前的名称</summary>
         public static void ResetName(OpenWithHandler handler)
         {
-            NameTarget target = GetNameTarget(handler);
-            if(target == null) return;
-            object backup = Registry.GetValue(target.KeyPath, target.BackupName, null);
-            if(backup == null) return;
-            string original = backup.ToString();
+            foreach(NameTarget target in GetNameTargets(handler))
+            {
+                if(IsApplicationsKey(target.KeyPath)) ResetApplicationName(target, handler.ExePath);
+                else ResetProgIdName(target, handler.ExePath);
+            }
+            NotifyAssocChanged();
+        }
+
+        public static bool IsApplicationRenamed(string appKeyPath)
+            => IsRenamed(new NameTarget { KeyPath = appKeyPath, ValueName = FriendlyAppName });
+
+        public static void ResetApplicationName(string appKeyPath, string exePath)
+        {
+            ResetApplicationName(new NameTarget { KeyPath = appKeyPath, ValueName = FriendlyAppName }, exePath);
+            NotifyAssocChanged();
+        }
+
+        private static void ResetApplicationName(NameTarget target, string exePath)
+        {
+            RestoreName(target);
+            foreach(InstalledProgram program in GetProgramsWithSameName(RegistryEx.GetKeyName(target.KeyPath)))
+            {
+                bool isSelf = PathEquals(program.ExePath, exePath);
+                foreach(NameTarget progId in program.ProgIdPaths.Select(GetProgIdTarget).Where(t => t != null))
+                {
+                    //自己的一起还原；别的程序被固定的名称不用再固定，用户自己改过的留着
+                    if(isSelf ? IsRenamed(progId) : GetValue(progId, progId.PinnedName) != null && !IsRenamed(progId)) RestoreName(progId);
+                }
+            }
+        }
+
+        private static void ResetProgIdName(NameTarget target, string exePath)
+        {
+            if(GetValue(target, target.BackupName) == null) return;
+            //同名程序的 Applications\xxx.exe 还改着名时不能直接去掉自己的名称，否则会变成那个程序的名称
+            if(exePath != null && GetValue(target, target.BackupName).Length == 0)
+            {
+                string appKeyPath = $@"{RegistryEx.CLASSES_ROOT}\Applications\{Path.GetFileName(exePath)}";
+                string appExePath = GetKeyExePath(appKeyPath);
+                if(appExePath != null && !PathEquals(appExePath, exePath) && IsApplicationRenamed(appKeyPath))
+                {
+                    string name = GetValue(target, target.PinnedName) ?? GetFileDescription(exePath);
+                    if(name != null)
+                    {
+                        Registry.SetValue(target.KeyPath, target.ValueName, name);
+                        Registry.SetValue(target.KeyPath, target.PinnedName, name);
+                        return;
+                    }
+                }
+            }
+            RestoreName(target);
+        }
+
+        private static string GetValue(NameTarget target, string valueName)
+            => Registry.GetValue(target.KeyPath, valueName, null)?.ToString();
+
+        private static void SetName(NameTarget target, string name)
+        {
+            if(GetValue(target, target.BackupName) == null)
+                Registry.SetValue(target.KeyPath, target.BackupName, GetValue(target, target.ValueName) ?? "");
+            Registry.SetValue(target.KeyPath, target.ValueName, name);
+        }
+
+        private static void RestoreName(NameTarget target)
+        {
+            string original = GetValue(target, target.BackupName);
+            if(original == null) return;
             //备份为空串表示原来没有这个值
             if(original.Length == 0) RegistryEx.DeleteValue(target.KeyPath, target.ValueName);
             else Registry.SetValue(target.KeyPath, target.ValueName, original);
             RegistryEx.DeleteValue(target.KeyPath, target.BackupName);
-            NotifyAssocChanged();
-        }
-
-        private static void SetName(NameTarget target, string name)
-        {
-            if(Registry.GetValue(target.KeyPath, target.BackupName, null) == null)
-            {
-                string original = Registry.GetValue(target.KeyPath, target.ValueName, null)?.ToString() ?? "";
-                Registry.SetValue(target.KeyPath, target.BackupName, original);
-            }
-            Registry.SetValue(target.KeyPath, target.ValueName, name);
+            if(GetValue(target, target.PinnedName) != null) RegistryEx.DeleteValue(target.KeyPath, target.PinnedName);
         }
 
         [DllImport("shell32.dll")]
@@ -243,6 +324,145 @@ namespace ContextMenuManager.Methods
         {
             const int SHCNE_ASSOCCHANGED = 0x08000000;
             try { SHChangeNotify(SHCNE_ASSOCCHANGED, 0, IntPtr.Zero, IntPtr.Zero); } catch { }
+        }
+
+        #endregion
+
+        #region 装在不同位置的同名程序
+
+        //HKCR\Applications 按程序文件名登记，同一个文件名只有一项。电脑上装了两份 Typora.exe 时，
+        //另一份只能从各扩展名登记的 ProgID 里找到
+
+        private sealed class InstalledProgram
+        {
+            public string ExePath;
+            public readonly List<string> ProgIdPaths = new List<string>();
+        }
+
+        /// <summary>各扩展名登记的 ProgID 对应的程序，按文件名分组。读过的留着，点刷新时清空</summary>
+        private static Dictionary<string, List<InstalledProgram>> installedPrograms;
+        private static readonly object installedProgramsLock = new object();
+
+        public static void Prefetch() => GetProgramsWithSameName("");
+
+        public static void ClearInstalledPrograms()
+        {
+            lock(installedProgramsLock) installedPrograms = null;
+        }
+
+        private static List<InstalledProgram> GetProgramsWithSameName(string exeName)
+        {
+            lock(installedProgramsLock)
+            {
+                if(installedPrograms == null) installedPrograms = ReadInstalledPrograms();
+                return installedPrograms.TryGetValue(exeName, out List<InstalledProgram> programs) ? programs : new List<InstalledProgram>();
+            }
+        }
+
+        /// <summary>和 Applications\xxx.exe 登记的程序同名、装在别处的其他程序</summary>
+        public static List<OpenWithHandler> GetOtherPrograms(string appKeyPath, string exePath)
+        {
+            List<OpenWithHandler> handlers = new List<OpenWithHandler>();
+            string exeName = RegistryEx.GetKeyName(appKeyPath);
+            if(!exeName.Equals(Path.GetFileName(exePath), StringComparison.OrdinalIgnoreCase)) return handlers;
+            string appName = ResourceString.GetDirectString(Registry.GetValue(appKeyPath, FriendlyAppName, null)?.ToString());
+            foreach(InstalledProgram program in GetProgramsWithSameName(exeName))
+            {
+                if(PathEquals(program.ExePath, exePath) || !File.Exists(program.ExePath)) continue;
+                List<NameTarget> targets = program.ProgIdPaths.Select(GetProgIdTarget).Where(t => t != null).ToList();
+                OpenWithHandler handler = new OpenWithHandler
+                {
+                    Name = targets.Select(t => ResourceString.GetDirectString(GetValue(t, t.ValueName))).FirstOrDefault(n => !string.IsNullOrEmpty(n))
+                        ?? (!string.IsNullOrEmpty(appName) ? appName : GetFileDescription(program.ExePath)),
+                    ExePath = program.ExePath,
+                    IconLocation = program.ExePath
+                };
+                handler.KeyPaths.AddRange(program.ProgIdPaths);
+                handler.Shown = IsVisible(handler.KeyPaths);
+                handlers.Add(handler);
+            }
+            return handlers;
+        }
+
+        private static Dictionary<string, List<InstalledProgram>> ReadInstalledPrograms()
+        {
+            HashSet<string> progIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using(RegistryKey fileExtsKey = RegistryEx.GetRegistryKey(FileExtsPath)) AddProgIds(progIds, fileExtsKey, false);
+            //HKCR 合并视图读起来慢得多，分别读两边
+            foreach(RegistryKey root in new[] { Registry.CurrentUser, Registry.LocalMachine })
+                using(RegistryKey classesKey = root.OpenSubKey(@"Software\Classes")) AddProgIds(progIds, classesKey, true);
+            foreach(RegistryKey root in new[] { Registry.CurrentUser, Registry.LocalMachine })
+            {
+                using(RegistryKey raKey = root.OpenSubKey(@"Software\RegisteredApplications"))
+                {
+                    if(raKey == null) continue;
+                    foreach(string name in raKey.GetValueNames())
+                    {
+                        string capPath = raKey.GetValue(name)?.ToString();
+                        if(string.IsNullOrEmpty(capPath)) continue;
+                        using(RegistryKey key = root.OpenSubKey($@"{capPath}\FileAssociations") ?? Registry.LocalMachine.OpenSubKey($@"{capPath}\FileAssociations"))
+                        {
+                            if(key == null) continue;
+                            foreach(string ext in key.GetValueNames())
+                                if(key.GetValue(ext) is string progId && progId.Length > 0) progIds.Add(progId);
+                        }
+                    }
+                }
+            }
+
+            Dictionary<string, List<InstalledProgram>> dic = new Dictionary<string, List<InstalledProgram>>(StringComparer.OrdinalIgnoreCase);
+            //只需要 Applications 里有同名项的
+            HashSet<string> appNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            AddSubKeyNames(appNames, $@"{RegistryEx.CLASSES_ROOT}\Applications");
+            //有的软件在 ProgID 的位置写了 Applications\xxx.exe，不算。有一千多项，几个线程一起读
+            var keys = progIds.Where(id => id.IndexOf('\\') < 0).OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
+                .AsParallel().AsOrdered().WithDegreeOfParallelism(4)
+                .Select(id => $@"{RegistryEx.CLASSES_ROOT}\{id}")
+                .Select(path => new { KeyPath = path, ExePath = GetKeyExePath(path, appNames) })
+                .Where(key => IsFilePath(key.ExePath)).ToList();
+            foreach(var key in keys)
+            {
+                string keyPath = key.KeyPath, exePath = key.ExePath;
+                exePath = Environment.ExpandEnvironmentVariables(exePath.Trim('"'));
+                string exeName;
+                try { exeName = Path.GetFileName(exePath); }
+                catch { continue; }
+                if(!dic.TryGetValue(exeName, out List<InstalledProgram> programs)) dic.Add(exeName, programs = new List<InstalledProgram>());
+                InstalledProgram program = programs.Find(p => PathEquals(p.ExePath, exePath));
+                if(program == null) programs.Add(program = new InstalledProgram { ExePath = exePath });
+                program.ProgIdPaths.Add(keyPath);
+            }
+            return dic;
+        }
+
+        /// <summary>收集 parentKey 下各扩展名登记的 ProgID</summary>
+        private static void AddProgIds(HashSet<string> progIds, RegistryKey parentKey, bool withDefault)
+        {
+            if(parentKey == null) return;
+            foreach(string ext in parentKey.GetSubKeyNames())
+            {
+                if(!ext.StartsWith(".")) continue;
+                try
+                {
+                    using(RegistryKey extKey = parentKey.OpenSubKey(ext))
+                    using(RegistryKey progIdsKey = extKey?.OpenSubKey("OpenWithProgids"))
+                    {
+                        if(withDefault && extKey?.GetValue("") is string defProgId && defProgId.Length > 0) progIds.Add(defProgId);
+                        if(progIdsKey == null) continue;
+                        foreach(string name in progIdsKey.GetValueNames()) if(name.Length > 0) progIds.Add(name);
+                    }
+                }
+                catch(System.Security.SecurityException) { }
+            }
+        }
+
+        private static string GetKeyExePath(string keyPath, HashSet<string> exeNames = null)
+        {
+            try
+            {
+                using(RegistryKey key = RegistryEx.GetRegistryKey(keyPath)) return key == null ? null : GetCommandFilePath(key, exeNames);
+            }
+            catch { return null; }
         }
 
         #endregion
@@ -378,7 +598,8 @@ namespace ContextMenuManager.Methods
         }
 
         /// <summary>取 shell 下默认动词（没有就用 open 或第一个）的命令里的程序路径</summary>
-        private static string GetCommandFilePath(RegistryKey key)
+        /// <param name="exeNames">只要这些文件名的程序，其他的不去解析路径（解析要查找文件，慢）；为 null 时不限</param>
+        private static string GetCommandFilePath(RegistryKey key, HashSet<string> exeNames = null)
         {
             using(RegistryKey shellKey = key.OpenSubKey("shell"))
             {
@@ -390,6 +611,21 @@ namespace ContextMenuManager.Methods
                     verb = verbs.Find(v => v.Equals("open", StringComparison.OrdinalIgnoreCase)) ?? verbs[0];
                 string command = Registry.GetValue($@"{shellKey.Name}\{verb}\command", "", null)?.ToString();
                 if(string.IsNullOrEmpty(command)) return null;
+                //绝大多数命令是 "程序路径" "%1"，直接取引号里的，不用逐段试
+                if(command[0] == '"')
+                {
+                    int end = command.IndexOf('"', 1);
+                    string path = end > 1 ? Environment.ExpandEnvironmentVariables(command.Substring(1, end - 1)) : null;
+                    if(path != null && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && IsFilePath(path))
+                    {
+                        if(exeNames != null && !exeNames.Contains(Path.GetFileName(path))) return null;
+                        string name = Path.GetFileName(path);
+                        //rundll32 这类代为启动的，要看后面的参数
+                        if(!name.Equals("rundll32.exe", StringComparison.OrdinalIgnoreCase) && !name.Equals("cmd.exe", StringComparison.OrdinalIgnoreCase) && File.Exists(path)) return path;
+                    }
+                }
+                if(exeNames != null && !System.Text.RegularExpressions.Regex.Matches(command, @"[^\\/:""]+?\.exe", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                    .Cast<System.Text.RegularExpressions.Match>().Any(match => exeNames.Contains(match.Value.Trim()))) return null;
                 //不带引号的命令（如 C:\x\tizumark.exe "%1"）提取出的路径末尾会带空格
                 try { return ObjectPath.ExtractFilePath(command)?.Trim(); }
                 catch { return null; }

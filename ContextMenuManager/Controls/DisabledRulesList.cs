@@ -47,7 +47,7 @@ namespace ContextMenuManager.Controls
 
         private void AddSummaryItem()
         {
-            summaryItem = new MyListItem { Image = AppImage.Custom };
+            summaryItem = new MyListItem { Image = AppImage.Records };
             Button btnRecheck = new Button { Text = AppString.Other.RecheckRules, AutoSize = true, Cursor = Cursors.Hand };
             ToolTipBox.SetToolTip(btnRecheck, AppString.Tip.RecheckRules);
             btnRecheck.Click += (sender, e) => Recheck();
@@ -73,7 +73,7 @@ namespace ContextMenuManager.Controls
             MyListItem item = new MyListItem
             {
                 Text = AppString.Other.DeletedBackups.Replace("%n", rules.Count.ToString()),
-                Image = AppImage.Delete
+                Image = AppImage.Deleted
             };
             Button btnAdd = new Button { Text = AppString.Other.AddDeletedBackups, AutoSize = true, Cursor = Cursors.Hand };
             ToolTipBox.SetToolTip(btnAdd, AppString.Tip.AddDeletedBackups);
@@ -174,15 +174,15 @@ namespace ContextMenuManager.Controls
             {
                 case DisableRules.RuleStates.Closed:
                     lblState.Text = AppString.Other.RuleClosed;
-                    lblState.ForeColor = Color.FromArgb(0, 130, 60);
+                    lblState.ForeColor = Color.FromArgb(15, 123, 15);
                     break;
                 case DisableRules.RuleStates.NotFound:
                     lblState.Text = AppString.Other.RuleNotFound;
-                    lblState.ForeColor = Color.FromArgb(130, 130, 130);
+                    lblState.ForeColor = Theme.SubText;
                     break;
                 default:
                     lblState.Text = AppString.Other.RuleOpen;
-                    lblState.ForeColor = Color.FromArgb(200, 40, 40);
+                    lblState.ForeColor = Theme.Danger;
                     break;
             }
             this.AddCtrs(new Control[] { btnRemove, lblState });
@@ -218,6 +218,6 @@ namespace ContextMenuManager.Controls
         }
 
         readonly Label lblState = new Label { AutoSize = true, Enabled = true };
-        readonly PictureButton btnRemove = new PictureButton(AppImage.Delete);
+        readonly PictureButton btnRemove = new PictureButton(AppImage.Delete) { HoverColor = Theme.Danger };
     }
 }

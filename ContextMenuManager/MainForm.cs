@@ -49,7 +49,7 @@ namespace ContextMenuManager
         {
             new MyToolBarButton(AppImage.Home, AppString.ToolBar.Home),
             new MyToolBarButton(AppImage.Type, AppString.ToolBar.Type),
-            new MyToolBarButton(AppImage.Star, AppString.ToolBar.Rule),
+            new MyToolBarButton(AppImage.Rules, AppString.ToolBar.Rule),
             new MyToolBarButton(AppImage.Refresh, AppString.ToolBar.Refresh),
             new MyToolBarButton(AppImage.About, AppString.ToolBar.About)
         };
@@ -374,6 +374,7 @@ namespace ContextMenuManager
             XmlDicHelper.ReloadDics();
             PackagedMenus.Reset();
             OpenWithItem.ClearFileImages();
+            OpenWithHandlers.ClearInstalledPrograms();
             ReloadPages();
             this.Cursor = Cursors.Default;
         }
@@ -804,13 +805,12 @@ namespace ContextMenuManager
             if(item is FoldSubItem subItem && subItem.FoldGroupItem != null) subItem.FoldGroupItem.IsFold = false;
             MainBody.ScrollControlIntoView(item);
             list.HoveredItem = item;
-            System.Drawing.Color backColor = item.BackColor;
-            item.BackColor = System.Drawing.Color.FromArgb(200, 230, 250);
+            item.BackColor = Theme.Highlight;
             System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1500 };
             timer.Tick += (sender, e) =>
             {
                 timer.Dispose();
-                if(!item.IsDisposed) item.BackColor = backColor;
+                if(!item.IsDisposed) item.BackColor = list.HoveredItem == item ? Theme.ContentHover : Theme.Content;
             };
             timer.Start();
         }
@@ -858,7 +858,7 @@ namespace ContextMenuManager
                     languagesBox.LoadLanguages(); languagesBox.Visible = true;
                     break;
                 case 2:
-                    dictionariesBox.LoadText(); dictionariesBox.Visible = true;
+                    dictionariesBox.Visible = true; dictionariesBox.LoadText();
                     break;
                 case 3:
                     if(aboutMeBox.TextLength == 0) aboutMeBox.LoadIni(GetBuildInfoText() + "\r\n\r\n" + AppString.Other.AboutApp);
@@ -890,11 +890,11 @@ namespace ContextMenuManager
                 ContextMenuStrip cms = new ContextMenuStrip();
                 cms.MouseEnter += (sender, e) =>
                 {
-                    if(item.Key != ToolBar.SelectedButton) item.Key.Opacity = 0.2F;
+                    item.Key.IsHovered = true;
                 };
                 cms.Closed += (sender, e) =>
                 {
-                    if(item.Key != ToolBar.SelectedButton) item.Key.Opacity = 0;
+                    item.Key.IsHovered = false;
                 };
                 item.Key.MouseDown += (sender, e) =>
                 {

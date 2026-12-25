@@ -13,7 +13,7 @@ namespace BluePointLilac.Controls
             this.Multiline = true;
             this.ShortcutsEnabled = false;
             this.BackColor = Color.White;
-            this.ForeColor = Color.FromArgb(80, 80, 80);
+            this.ForeColor = Theme.Text;
             this.Font = SystemFonts.MenuFont;
             this.Font = new Font(this.Font.FontFamily, this.Font.Size + 1F);
         }
@@ -48,7 +48,7 @@ namespace BluePointLilac.Controls
             this.Dock = DockStyle.Fill;
             this.BackColor = Color.White;
             this.BorderStyle = BorderStyle.None;
-            this.ForeColor = Color.FromArgb(80, 80, 80);
+            this.ForeColor = Theme.Text;
             this.Font = SystemFonts.MenuFont;
             this.Font = new Font(this.Font.FontFamily, this.Font.Size + 1F);
         }

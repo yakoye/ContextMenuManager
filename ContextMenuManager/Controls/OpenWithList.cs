@@ -23,7 +23,16 @@ namespace ContextMenuManager.Controls
                 this.InsertItem(new ExtensionSelectItem(this), 0);
                 return;
             }
-            List<MyListItem> items = GetCommandPaths().Select(path => (MyListItem)new OpenWithItem(path)).ToList();
+            List<MyListItem> items = new List<MyListItem>();
+            foreach(OpenWithItem item in GetCommandPaths().Select(path => new OpenWithItem(path)))
+            {
+                items.Add(item);
+                //注册表里同一个程序文件名只登记一项，装在别处的同名程序也列出来
+                List<OpenWithHandler> others = item.GetOtherPrograms();
+                if(others.Count == 0) continue;
+                item.ShowPath = true;
+                items.AddRange(others.Select(handler => (MyListItem)new ExtOpenWithItem(handler)));
+            }
             items.Sort(new TextComparer());
             this.AddItems(items);
             this.AddNewItem();
@@ -43,10 +52,10 @@ namespace ContextMenuManager.Controls
         }
 
         /// <summary>改名后按系统接口重新读一遍名称，就地更新各项文字（不重建列表，滚动位置不变）</summary>
-        public void RefreshExtensionNames()
+        public void RefreshNames()
         {
-            if(CurrentExtension == null) return;
-            var handlers = OpenWithHandlers.GetHandlers(CurrentExtension);
+            var handlers = CurrentExtension != null ? OpenWithHandlers.GetHandlers(CurrentExtension)
+                : this.Controls.OfType<OpenWithItem>().Where(item => item.ShowPath).SelectMany(item => item.GetOtherPrograms()).ToList();
             foreach(ExtOpenWithItem item in this.Controls.OfType<ExtOpenWithItem>())
             {
                 OpenWithHandler fresh = handlers.Find(h =>
@@ -72,6 +81,7 @@ namespace ContextMenuManager.Controls
         /// <summary>在后台线程先把各程序的图标取好（第一次取要读程序文件，最慢），加载这一页时直接用</summary>
         public static void Prefetch()
         {
+            OpenWithHandlers.Prefetch();
             foreach(string path in GetCommandPaths())
             {
                 try { OpenWithItem.GetFileImage(ObjectPath.ExtractFilePath(Registry.GetValue(path, "", null)?.ToString())); }
@@ -146,13 +156,13 @@ namespace ContextMenuManager.Controls
                 if(CurrentExtension == null)
                 {
                     this.Text = AppString.Other.OpenWithSelectExtension;
-                    this.Image = AppImage.Custom;
+                    this.Image = AppImage.SelectItem;
                 }
                 else
                 {
                     this.Text = AppString.Other.OpenWithCurrentExtension.Replace("%s", CurrentExtension);
                     using(Icon icon = ResourceIcon.GetExtensionIcon(CurrentExtension))
-                        this.Image = icon?.ToBitmap() ?? AppImage.Custom;
+                        this.Image = icon?.ToBitmap() ?? AppImage.SelectItem;
                 }
                 btnSelect.MouseDown += (sender, e) => SelectExtension();
                 this.MouseDoubleClick += (sender, e) => SelectExtension();
@@ -164,8 +174,8 @@ namespace ContextMenuManager.Controls
             }
 
             readonly OpenWithList list;
-            readonly PictureButton btnSelect = new PictureButton(AppImage.Select);
-            readonly PictureButton btnReset = new PictureButton(AppImage.Home);
+            readonly PictureButton btnSelect = new PictureButton(AppImage.Filter);
+            readonly PictureButton btnReset = new PictureButton(AppImage.ClearFilter);
 
             private void SelectExtension()
             {

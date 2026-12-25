@@ -108,7 +108,7 @@ namespace ContextMenuManager.Controls
         };
         readonly MyCheckBox chkAutoCheck = new MyCheckBox();
         readonly ComboBox cmbAutoCheck = new ComboBox();
-        readonly PictureButton btnAutoCheckLog = new PictureButton(AppImage.Open);
+        readonly PictureButton btnAutoCheckLog = new PictureButton(AppImage.Log);
 
         readonly MyListItem mliNewMenus = new MyListItem
         {

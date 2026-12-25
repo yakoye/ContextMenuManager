@@ -30,10 +30,23 @@ namespace ContextMenuManager.Controls
             {
                 regPath = value;
                 this.ItemFilePath = ObjectPath.ExtractFilePath(ItemCommand);
-                this.Text = this.ItemText;
+                this.UpdateText();
                 this.Image = GetFileImage(ItemFilePath);
             }
         }
+        /// <summary>装了几个同名的程序时，第二行显示路径来区分</summary>
+        public bool ShowPath
+        {
+            get => showPath;
+            set { showPath = value; this.UpdateText(); }
+        }
+        private bool showPath;
+
+        public void UpdateText() => this.Text = showPath ? $"{ItemText}\n{ItemFilePath}" : ItemText;
+
+        //改名时输入框里只要名称，不要路径
+        string ITsiTextItem.Text { get => ItemText; set => this.Text = value; }
+
         public string ValueName => null;
         private string ShellPath => RegistryEx.GetParentPath(RegPath);
         private string AppPath => RegistryEx.GetParentPath(RegistryEx.GetParentPath(ShellPath));
@@ -79,8 +92,9 @@ namespace ContextMenuManager.Controls
             }
             set
             {
-                Registry.SetValue(AppPath, "FriendlyAppName", value);
-                this.Text = ResourceString.GetDirectString(value);
+                //只改这一个程序，装在别处的同名程序不跟着变
+                OpenWithHandlers.RenameApplication(AppPath, ItemFilePath, value);
+                this.UpdateText();
             }
         }
 
@@ -107,7 +121,7 @@ namespace ContextMenuManager.Controls
             }
         }
 
-        public string SearchText => $"{AppString.SideBar.OpenWith} {Text}";
+        public string SearchText => $"{AppString.SideBar.OpenWith} {ItemText}";
         public string ItemFilePath { get; private set; }
 
         public VisibleCheckBox ChkVisible { get; set; }
@@ -121,6 +135,10 @@ namespace ContextMenuManager.Controls
         public DeleteMeMenuItem TsiDeleteMe { get; set; }
         public RegExportMenuItem TsiRegExport { get; set; }
 
+        /// <summary>装在别处的同名程序</summary>
+        public List<OpenWithHandler> GetOtherPrograms() => OpenWithHandlers.GetOtherPrograms(AppPath, ItemFilePath);
+
+        readonly ToolStripMenuItem TsiResetName = new ToolStripMenuItem(AppString.Menu.ResetOpenWithName);
         readonly ToolStripMenuItem TsiDetails = new ToolStripMenuItem(AppString.Menu.Details);
 
         private void InitializeComponents()
@@ -136,13 +154,23 @@ namespace ContextMenuManager.Controls
             TsiRegExport = new RegExportMenuItem(this);
             TsiDeleteMe = new DeleteMeMenuItem(this);
 
-            ContextMenuStrip.Items.AddRange(new ToolStripItem[] { TsiChangeText,
+            ContextMenuStrip.Items.AddRange(new ToolStripItem[] { TsiChangeText, TsiResetName,
                 new ToolStripSeparator(), TsiDetails, new ToolStripSeparator(), TsiDeleteMe });
 
             TsiDetails.DropDownItems.AddRange(new ToolStripItem[] { TsiSearch, new ToolStripSeparator(),
                 TsiChangeCommand, TsiFileProperties, TsiFileLocation, TsiRegLocation, TsiRegExport });
 
-            ContextMenuStrip.Opening += (sender, e) => TsiChangeText.Enabled = this.NameEquals;
+            ContextMenuStrip.Opening += (sender, e) =>
+            {
+                TsiChangeText.Enabled = this.NameEquals;
+                TsiResetName.Visible = this.NameEquals && OpenWithHandlers.IsApplicationRenamed(AppPath);
+            };
+            TsiResetName.Click += (sender, e) =>
+            {
+                OpenWithHandlers.ResetApplicationName(AppPath, ItemFilePath);
+                this.UpdateText();
+                (this.Parent as OpenWithList)?.RefreshNames();
+            };
         }
 
         public void DeleteMe()

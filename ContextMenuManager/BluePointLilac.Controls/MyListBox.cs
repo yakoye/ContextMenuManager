@@ -11,7 +11,7 @@ namespace BluePointLilac.Controls
         public MyListBox()
         {
             this.AutoScroll = true;
-            this.BackColor = Color.FromArgb(250, 250, 250);
+            this.BackColor = Theme.Content;
         }
 
         protected override void OnMouseWheel(MouseEventArgs e)
@@ -116,16 +116,14 @@ namespace BluePointLilac.Controls
                 if(hoveredItem == value) return;
                 if(hoveredItem != null)
                 {
-                    hoveredItem.ForeColor = Color.FromArgb(90, 90, 90);
-                    //hoveredItem.BackColor = Color.FromArgb(250, 250, 250);
-                    //hoveredItem.Font = new Font(hoveredItem.Font, FontStyle.Regular);
+                    hoveredItem.ForeColor = Theme.Text;
+                    hoveredItem.BackColor = Theme.Content;
                 }
                 hoveredItem = value;
                 if(hoveredItem != null)
                 {
-                    value.ForeColor = Color.FromArgb(0, 138, 217);
-                    //value.BackColor = Color.FromArgb(200, 230, 250);
-                    //value.Font = new Font(hoveredItem.Font, FontStyle.Bold);
+                    value.ForeColor = Theme.Accent;
+                    value.BackColor = Theme.ContentHover;
                     if(FocusHoveredItem) value.Focus();
                 }
                 HoveredItemChanged?.Invoke(this, null);
@@ -217,10 +215,12 @@ namespace BluePointLilac.Controls
             this.Height = 50.DpiZoom();
             this.Margin = new Padding(0);
             this.Font = SystemFonts.IconTitleFont;
-            this.ForeColor = Color.FromArgb(80, 80, 80);
-            this.BackColor = Color.FromArgb(250, 250, 250);
+            this.ForeColor = Theme.Text;
+            this.BackColor = Theme.Content;
             this.Controls.AddRange(new Control[] { lblSeparator, flpControls, lblText, picImage });
-            this.Resize += (Sender, e) => pnlScrollbar.Height = this.ClientSize.Height;
+            this.Resize += (Sender, e) => pnlScrollbar.Height = this.ClientSize.Height - lblSeparator.Height;
+            flpControls.SizeChanged += (sender, e) => UpdateTextWidth();
+            flpControls.LocationChanged += (sender, e) => UpdateTextWidth();
             flpControls.MouseClick += (sender, e) => this.OnMouseClick(e);
             flpControls.MouseEnter += (sender, e) => this.OnMouseEnter(e);
             flpControls.MouseDown += (sender, e) => this.OnMouseDown(e);
@@ -265,7 +265,7 @@ namespace BluePointLilac.Controls
             }
         }
 
-        private readonly Label lblText = new Label
+        private readonly ItemLabel lblText = new ItemLabel
         {
             AutoSize = true,
             Name = "Text"
@@ -287,7 +287,7 @@ namespace BluePointLilac.Controls
         };
         private readonly Label lblSeparator = new Label
         {
-            BackColor = Color.FromArgb(220, 220, 220),
+            BackColor = Theme.Border,
             Dock = DockStyle.Bottom,
             Name = "Separator",
             Height = 1
@@ -303,6 +303,62 @@ namespace BluePointLilac.Controls
             base.OnMouseDown(e); OnMouseEnter(null);
         }
 
+        /// <summary>文字太长时在右边的按钮前截断</summary>
+        private void UpdateTextWidth() => lblText.VisibleWidth = flpControls.Left - lblText.Left - 8.DpiZoom();
+
+        /// <summary>第一行是名称，后面的行（路径等）用次要颜色；放不下时末尾显示省略号</summary>
+        private sealed class ItemLabel : Label
+        {
+            /// <summary>文字放不下，末尾要显示省略号</summary>
+            private bool isCut;
+            private int visibleWidth = int.MaxValue;
+            public int VisibleWidth
+            {
+                get => visibleWidth;
+                set
+                {
+                    if(visibleWidth == value) return;
+                    visibleWidth = value;
+                    //原来被截断的，或现在放不下的，才需要重新调整大小
+                    if(isCut || value < this.Width) this.Size = this.GetPreferredSize(Size.Empty);
+                }
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                string[] lines = GetLines();
+                TextFormatFlags ellipsis = isCut ? TextFormatFlags.EndEllipsis : TextFormatFlags.Default;
+                for(int i = 0; i < lines.Length; i++)
+                {
+                    int top = this.Height * i / lines.Length;
+                    Rectangle rect = new Rectangle(0, top, this.Width, this.Height * (i + 1) / lines.Length - top);
+                    TextRenderer.DrawText(e.Graphics, lines[i], this.Font, rect, i == 0 ? this.ForeColor : Theme.SubText,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | ellipsis | GetPrefixFlag(i));
+                }
+            }
+
+            private string[] GetLines() => this.Text.Replace("\r\n", "\n").Split('\n');
+
+            /// <summary>名称里的 &amp; 是菜单快捷键标记，不显示；后面几行（路径）里的原样显示</summary>
+            private static TextFormatFlags GetPrefixFlag(int line) => line == 0 ? TextFormatFlags.HidePrefix : TextFormatFlags.NoPrefix;
+
+            public override Size GetPreferredSize(Size proposedSize)
+            {
+                Size size = base.GetPreferredSize(proposedSize);
+                //系统按“& 不显示”来量，路径里有 & 时会量短
+                if(this.Text.IndexOf('&') >= 0 && this.Text.IndexOf('\n') >= 0)
+                {
+                    string[] lines = GetLines();
+                    for(int i = 0; i < lines.Length; i++)
+                        size.Width = Math.Max(size.Width, TextRenderer.MeasureText(lines[i], this.Font, Size.Empty, GetPrefixFlag(i)).Width);
+                }
+                bool cut = size.Width > visibleWidth;
+                if(cut != isCut) { isCut = cut; this.Invalidate(); }
+                if(cut) size.Width = Math.Max(1, visibleWidth);
+                return size;
+            }
+        }
+
         private void CenterControl(Control ctr)
         {
             void reSize()
@@ -312,7 +368,8 @@ namespace BluePointLilac.Controls
                 ctr.Top = top;
                 if(ctr.Parent == flpControls)
                 {
-                    ctr.Margin = new Padding(0, top, ctr.Margin.Right, top);
+                    //底下留出分割线的位置
+                    ctr.Margin = new Padding(0, top, ctr.Margin.Right, Math.Max(0, this.ClientSize.Height - ctr.Height - top - lblSeparator.Height));
                 }
             }
             ctr.Parent.Resize += (sender, e) => reSize();
@@ -322,7 +379,8 @@ namespace BluePointLilac.Controls
 
         public void AddCtr(Control ctr)
         {
-            AddCtr(ctr, 20.DpiZoom());
+            //图标按钮自带一圈空白，间距小一些
+            AddCtr(ctr, (ctr is PictureButton ? 8 : 16).DpiZoom());
         }
 
         public void AddCtr(Control ctr, int space)

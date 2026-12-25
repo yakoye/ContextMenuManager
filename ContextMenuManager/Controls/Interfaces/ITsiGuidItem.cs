@@ -292,7 +292,7 @@ namespace ContextMenuManager.Controls.Interfaces
 
     sealed class DetailedEditButton : PictureButton
     {
-        public DetailedEditButton(ITsiGuidItem item) : base(AppImage.SubItems)
+        public DetailedEditButton(ITsiGuidItem item) : base(AppImage.Edit)
         {
             MyListItem listItem = (MyListItem)item;
             listItem.AddCtr(this);

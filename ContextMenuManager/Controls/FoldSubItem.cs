@@ -47,7 +47,7 @@ namespace ContextMenuManager.Controls
 
         public FoldGroupItem(string groupPath, PathType pathType)
         {
-            btnFold = new PictureButton(AppImage.Up);
+            btnFold = new PictureButton(AppImage.Fold);
             BtnShowMenu = new MenuButton(this);
             btnOpenPath = new PictureButton(AppImage.Open);
 
@@ -85,11 +85,7 @@ namespace ContextMenuManager.Controls
             {
                 if(e.Button == MouseButtons.Left) Fold();
             };
-            btnFold.MouseDown += (sender, e) =>
-            {
-                Fold();
-                btnFold.Image = btnFold.BaseImage;
-            };
+            btnFold.MouseDown += (sender, e) => Fold();
             tsiFoldAll.Click += (sender, e) => FoldAll(true);
             tsiUnfoldAll.Click += (sender, e) => FoldAll(false);
             btnOpenPath.MouseDown += (sender, e) => openPath.Invoke();
@@ -118,7 +114,7 @@ namespace ContextMenuManager.Controls
 
         private void FoldMe(bool isFold)
         {
-            btnFold.BaseImage = isFold ? AppImage.Down : AppImage.Up;
+            btnFold.Glyph = isFold ? AppImage.Unfold : AppImage.Fold;
             foreach(Control ctr in this.Parent?.Controls)
             {
                 if(ctr is FoldSubItem item && item.FoldGroupItem == this) ctr.Visible = !isFold;

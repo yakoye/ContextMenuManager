@@ -12,7 +12,7 @@ namespace ContextMenuManager.Controls.Interfaces
 
     sealed class MenuButton : PictureButton
     {
-        public MenuButton(IBtnShowMenuItem item) : base(AppImage.Setting)
+        public MenuButton(IBtnShowMenuItem item) : base(AppImage.More)
         {
             item.ContextMenuStrip = new ContextMenuStrip();
             ((MyListItem)item).AddCtr(this);

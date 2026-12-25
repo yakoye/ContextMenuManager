@@ -11,8 +11,9 @@
 * **关闭记录**：查看每条记录现在的状态，删掉不要的，重新检查，或从备份里补进以前删除过的菜单；可以导出后在另一台电脑上导入，不用重新关一遍
 * **新菜单提醒**：有软件新加了右键菜单（包括“发送到”）时列出来，勾选不要的直接关掉
 * **搜索**：按名称、程序路径或注册表路径搜索各页面的菜单，直接在结果里开关（Ctrl+F）
-* **按扩展名管理“打开方式”**：选一个扩展名（如 .md），列出的程序和系统右键菜单里看到的一致，可以隐藏、改名
+* **按扩展名管理“打开方式”**：选一个扩展名（如 .md），列出的程序和系统右键菜单里看到的一致，可以隐藏、改名；同一个程序装了两份时分开列出，各改各的
 * **Win11**：管理新式右键菜单里各应用的菜单项；一个开关切换到经典右键菜单
+* **新界面**：图标和界面重新设计，图标为矢量，高分屏上也清晰
 * **更快**：各页面加载后保留，切换时直接显示
 
 ![](Screenshot/DisabledRules.png)
@@ -62,7 +63,7 @@
 ## 致谢
 * 这是修改版，使用中遇到问题请不要找原作者
 * 原程序由 [蓝点lilac][Bilibili] 开发，[原仓库][Upstream] 里有原作者的联系方式和捐赠方式
-* 程序主图标来自 [EasyIcon][EasyIcon]，[程序按钮图标][AppImage] 主要来自 [阿里巴巴矢量图标资源库][IconFont]
+* 程序主图标来自 [EasyIcon][EasyIcon]
 
 ## 捐赠
 此程序完全免费。如果这个版本对你有帮助，可以用支付宝或微信扫码捐赠，金额随意，谢谢支持！<br>
@@ -74,7 +75,5 @@
   [Upstream]: https://github.com/BluePointLilac/ContextMenuManager
   [UpstreamReleases]: https://github.com/BluePointLilac/ContextMenuManager/releases
   [EasyIcon]: https://www.easyicon.net/1208132-mouse_icon.html
-  [AppImage]: ContextMenuManager/Properties/Resources/Images
-  [IconFont]: https://www.iconfont.cn
   [Bilibili]: https://space.bilibili.com/34492771
   [Donate]: ContextMenuManager/Properties/Resources/Images/Donate.png

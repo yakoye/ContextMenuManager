@@ -752,7 +752,7 @@ namespace ContextMenuManager.Controls
                 this.MouseDoubleClick += (sender, e) => ShowSelectDialog();
             }
 
-            readonly PictureButton BtnSelect = new PictureButton(AppImage.Select);
+            readonly PictureButton BtnSelect = new PictureButton(AppImage.Filter);
 
             public Scenes Scene { get; private set; }
             public string SelectedPath { get; set; }
@@ -808,12 +808,21 @@ namespace ContextMenuManager.Controls
             {
                 switch(Scene)
                 {
+                    case Scenes.CustomRegPath:
+                    case Scenes.MenuAnalysis:
+                        BtnSelect.Glyph = AppImage.Open; break;
+                    case Scenes.DragDrop:
+                    case Scenes.CustomExtensionPerceivedType:
+                        BtnSelect.Glyph = AppImage.Edit; break;
+                }
+                switch(Scene)
+                {
                     case Scenes.CustomExtensionPerceivedType:
                         using(Icon icon = ResourceIcon.GetExtensionIcon(CurrentExtension))
                             this.Image = icon?.ToBitmap();
                         break;
                 }
-                if(this.Image == null) this.Image = AppImage.Custom;
+                if(this.Image == null) this.Image = AppImage.SelectItem;
             }
 
             private void ShowSelectDialog()

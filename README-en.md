@@ -11,8 +11,9 @@ This version is based on [ContextMenuManager by BluePointLilac][Upstream]. Its m
 * **Turned-off items page**: see the current state of every record, remove records you do not need, check again, or add items you deleted before from the backup files. Records can be exported and then imported on another computer
 * **New item reminder**: lists context menu items (including "Send to") that software has added, so you can turn off the ones you do not want
 * **Search**: find items on all pages by name, program path or registry path, and turn them on or off right in the results (Ctrl+F)
-* **"Open with" by file extension**: choose an extension such as .md to see the same programs as in the system menu, then hide or rename them
+* **"Open with" by file extension**: choose an extension such as .md to see the same programs as in the system menu, then hide or rename them. Two copies of the same program are listed separately and renamed separately
 * **Windows 11**: manage the items that apps add to the new context menu, or switch to the classic context menu
+* **New look**: redesigned interface and vector icons that stay sharp on high-DPI screens
 * **Faster**: pages are kept after loading and show at once when you switch
 
 ![](Screenshot/DisabledRules-en.png)
@@ -59,7 +60,7 @@ It builds two versions under `ContextMenuManager\bin\Release\`:
 ## Credits
 * This is a modified version. Please do not report its problems to the original author
 * The original program was developed by [BluePointLilac][Bilibili]. See the [original repository][Upstream] for how to contact or donate to the original author
-* Main program icon from [EasyIcon][EasyIcon], [button icons][AppImage] mainly from [Alibaba Iconfont][IconFont]
+* Main program icon from [EasyIcon][EasyIcon]
 
 ## Donations
 This program is completely free. If this version helps you, you can donate any amount with Alipay or WeChat. Thank you for your support!<br>
@@ -71,7 +72,5 @@ This program is completely free. If this version helps you, you can donate any a
   [Upstream]: https://github.com/BluePointLilac/ContextMenuManager
   [UpstreamReleases]: https://github.com/BluePointLilac/ContextMenuManager/releases
   [EasyIcon]: https://www.easyicon.net/1208132-mouse_icon.html
-  [AppImage]: ContextMenuManager/Properties/Resources/Images
-  [IconFont]: https://www.iconfont.cn
   [Bilibili]: https://space.bilibili.com/34492771
   [Donate]: ContextMenuManager/Properties/Resources/Images/Donate.png

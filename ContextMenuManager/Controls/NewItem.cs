@@ -20,6 +20,6 @@ namespace ContextMenuManager.Controls
 
         }
         public Action AddNewItem;
-        readonly PictureButton BtnAddNewItem = new PictureButton(AppImage.AddNewItem);
+        readonly PictureButton BtnAddNewItem = new PictureButton(AppImage.Add);
     }
 }

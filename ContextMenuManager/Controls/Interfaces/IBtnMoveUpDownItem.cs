@@ -11,7 +11,7 @@ namespace ContextMenuManager.Controls.Interfaces
 
     sealed class MoveButton : PictureButton
     {
-        public MoveButton(IBtnMoveUpDownItem item, bool isUp) : base(isUp ? AppImage.Up : AppImage.Down)
+        public MoveButton(IBtnMoveUpDownItem item, bool isUp) : base(isUp ? AppImage.MoveUp : AppImage.MoveDown)
         {
             ((MyListItem)item).AddCtr(this);
         }

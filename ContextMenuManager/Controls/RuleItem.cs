@@ -262,7 +262,7 @@ namespace ContextMenuManager.Controls
             {
                 if(NudValue.Value == Rule.DefaultValue)
                 {
-                    NudValue.ForeColor = Color.FromArgb(0, 138, 217);
+                    NudValue.ForeColor = Theme.Accent;
                     NudValue.Font = new Font(NudValue.Font, FontStyle.Bold);
                 }
                 else
@@ -309,7 +309,7 @@ namespace ContextMenuManager.Controls
         readonly Label LblValue = new Label
         {
             BorderStyle = BorderStyle.FixedSingle,
-            ForeColor = Color.FromArgb(80, 80, 80),
+            ForeColor = Theme.Text,
             Cursor = Cursors.Hand,
             AutoSize = true
         };
@@ -411,7 +411,7 @@ namespace ContextMenuManager.Controls
             {
                 if(NudValue.Value == Rule.DefaultValue)
                 {
-                    NudValue.ForeColor = Color.FromArgb(0, 138, 217);
+                    NudValue.ForeColor = Theme.Accent;
                     NudValue.Font = new Font(NudValue.Font, FontStyle.Bold);
                 }
                 else
@@ -465,7 +465,7 @@ namespace ContextMenuManager.Controls
         readonly Label LblValue = new Label
         {
             BorderStyle = BorderStyle.FixedSingle,
-            ForeColor = Color.FromArgb(80, 80, 80),
+            ForeColor = Theme.Text,
             Cursor = Cursors.Hand,
             AutoSize = true
         };
